@@ -1,0 +1,11 @@
+<data-extraction-rules>
+    <!-- MediaStore IDs are device-local; restoring them on a different phone can target unrelated photos. -->
+    <cloud-backup>
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

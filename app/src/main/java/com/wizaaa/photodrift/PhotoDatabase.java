@@ -66,4 +66,15 @@ final class PhotoDatabase extends SQLiteOpenHelper {
         values.put("status", status);
         getWritableDatabase().update("photos", values, "media_id=?", new String[]{Long.toString(id)});
     }
+
+    synchronized void markTrashed(long[] ids) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (long id : ids) setStatus(id, 3);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
 }

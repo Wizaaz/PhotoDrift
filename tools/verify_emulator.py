@@ -1,0 +1,206 @@
+"""End-to-end regression on the disposable PhotoDrift_API37 emulator only.
+
+Requires Python + Pillow and ANDROID_HOME. Installs/clears only the test app,
+creates synthetic photos, and saves screenshots and an actual motion recording.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "qa-output"
+OUT.mkdir(exist_ok=True)
+ADB = Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb.exe"
+SERIAL = "emulator-5556"
+APP = "com.wizaaa.photodrift"
+checks = []
+
+
+def adb(*args, binary=False):
+    result = subprocess.run([str(ADB), "-s", SERIAL, *args], capture_output=True, check=True)
+    return result.stdout if binary else result.stdout.decode("utf-8", errors="replace")
+
+
+def wait_for(condition, label, seconds=12):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = condition()
+        if result:
+            return result
+        time.sleep(.2)
+    raise AssertionError(label)
+
+
+def check(condition, label):
+    assert condition, label
+    checks.append(label)
+    print("PASS", label, flush=True)
+
+
+def ui():
+    adb("shell", "uiautomator", "dump", "/sdcard/photodrift-window.xml")
+    return ET.fromstring(adb("shell", "cat", "/sdcard/photodrift-window.xml"))
+
+
+def screenshot(name):
+    (OUT / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+
+
+def tap_text(text, prefix=False):
+    nodes = ui().iter("node")
+    node = next(n for n in nodes if any(value.startswith(text) if prefix else value == text
+                for value in (n.get("text", ""), n.get("content-desc", ""))))
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+    time.sleep(.6)
+
+
+def photo_bounds():
+    node = next(n for n in ui().iter("node") if n.get("class") == "android.widget.ImageView")
+    return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+
+
+def swipe(direction, bounds=None, small=False):
+    x1, y1, x2, y2 = bounds or photo_bounds()
+    x, y = (x1+x2)//2, (y1+y2)//2
+    end = {"up": (x, y1+20), "down": (x, y2-20), "left": (x1+8, y), "right": (x2-8, y)}[direction]
+    if small:
+        end = (x+12, y+12)
+    adb("shell", "input", "swipe", str(x), str(y), str(end[0]), str(end[1]), "350")
+    time.sleep(.9)
+
+
+def statuses():
+    data = adb("exec-out", "run-as", APP, "cat", "databases/photo_drift.db", binary=True)
+    file = OUT / "state.db"
+    file.write_bytes(data)
+    with sqlite3.connect(file) as connection:
+        return dict(connection.execute("SELECT media_id,status FROM photos"))
+
+
+def count(status):
+    return list(statuses().values()).count(status)
+
+
+def queued():
+    return sum(value in (4, 5) for value in statuses().values())
+
+
+def launch():
+    adb("shell", "am", "force-stop", APP)
+    adb("shell", "am", "start", "-n", APP + "/.MainActivity")
+    wait_for(lambda: "已整理" in ET.tostring(ui(), encoding="unicode"), "review screen did not load")
+
+
+def seed():
+    fixture = OUT / "photos"
+    fixture.mkdir(exist_ok=True)
+    adb("shell", "mkdir", "-p", "/sdcard/Pictures/PhotoDrift-QA")
+    for i in range(12):
+        image = Image.new("RGB", (900, 1200), (85+i*5, 124+i*4, 170+i*3))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((550, 140, 730, 320), fill=(255, 216, 147))
+        draw.polygon([(0, 760), (300, 360+i*12), (640, 830), (900, 580), (900, 1200), (0, 1200)], fill=(50, 82+i*4, 105))
+        draw.polygon([(0, 980), (420, 650), (900, 1000), (900, 1200), (0, 1200)], fill=(32, 65+i*3, 72))
+        draw.text((65, 1060), f"PhotoDrift / test memory {i+1:02}", fill="white", font_size=30)
+        file = fixture / f"memory-{i+1:02}.jpg"
+        image.save(file)
+        target = "/sdcard/Pictures/PhotoDrift-QA/" + file.name
+        adb("push", str(file), target)
+        adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + target)
+
+
+def main():
+    check(adb("shell", "getprop", "ro.kernel.qemu").strip() == "1", "target is an emulator")
+    check("PhotoDrift_API37" in adb("emu", "avd", "name"), "target is this task's disposable AVD")
+    check(adb("shell", "getprop", "ro.build.version.sdk").strip() == "37", "running Android 17 / API 37")
+    if any("providers.media" in n.get("package", "") and n.get("text") == "Deny" for n in ui().iter("node")):
+        tap_text("Deny")
+    adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
+    adb("shell", "pm", "clear", APP)
+    seed()
+    adb("shell", "pm", "grant", APP, "android.permission.READ_MEDIA_IMAGES")
+    adb("shell", "appops", "set", APP, "MANAGE_MEDIA", "deny")
+    launch()
+    wait_for(lambda: len(statuses()) >= 12, "synthetic photos were not scanned")
+    screenshot("01-review")
+    visible = ET.tostring(ui(), encoding="unicode")
+    check("一次授权" not in visible and "一次，只看一张" not in visible and "上滑跳过" not in visible,
+          "review contains no authorization banner, slogan, or gesture tutorial")
+    initial = statuses()
+    swipe("down", small=True)
+    check(statuses() == initial, "short drag springs back without changing a photo")
+    swipe("right")
+    check(count(2) == 1, "right swipe favorites exactly one photo")
+    swipe("left")
+    swipe("up")
+    check(count(2) == 1, "left history + up skip preserves an existing favorite")
+    swipe("down")
+    check(queued() == 1 and count(3) == 0, "down swipe without special permission queues without deleting")
+    check(any(n.get("package") == APP and n.get("content-desc", "").startswith("待回收 1") for n in ui().iter("node")), "down swipe stays in app without an OS permission dialog")
+    launch()
+    check(queued() == 1, "pending trash survives force-stop and relaunch")
+    tap_text("待回收 ", prefix=True)
+    screenshot("02-pending-trash")
+    swipe("up")
+    check(queued() == 0, "up in pending trash restores the photo")
+    tap_text("返回整理")
+    swipe("down")
+    swipe("down")
+    check(queued() == 2, "continuous down swipes queue distinct photos")
+    tap_text("待回收 ", prefix=True)
+    tap_text("全部回收")
+    screenshot("03-single-batch-confirmation")
+    batch_dialog = ui()
+    check(any("providers.media" in n.get("package", "") and "2 photos" in n.get("text", "")
+              for n in batch_dialog.iter("node")), "one OS confirmation covers the batch")
+    tap_text("Deny")
+    time.sleep(.8)
+    check(queued() == 2 and count(3) == 0, "cancelling a batch preserves its photos and pending state")
+    adb("shell", "appops", "set", APP, "MANAGE_MEDIA", "allow")
+    launch()
+    tap_text("更多")
+    check(any(n.get("class") == "android.widget.CheckBox" and n.get("checked") == "true" for n in ui().iter("node")),
+          "special media access is recognized in the overflow menu")
+    adb("shell", "input", "keyevent", "4")
+    tap_text("待回收 ", prefix=True)
+    tap_text("全部回收")
+    wait_for(lambda: queued() == 0 and count(3) == 2, "authorized batch did not finish")
+    check(True, "authorized batch completes without a per-photo confirmation")
+    tap_text("返回整理")
+    swipe("down")
+    wait_for(lambda: count(3) == 3, "authorized direct trash did not finish")
+    check(queued() == 0, "authorized down swipe trashes immediately without queue or popup")
+    screenshot("04-no-confirmation-mode")
+    adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
+    before = count(2)
+    swipe("right")
+    check(count(2) == before+1, "disabled system animations still commit exactly once")
+    adb("shell", "settings", "put", "global", "animator_duration_scale", "1")
+    bounds = photo_bounds()
+    recorder = subprocess.Popen([str(ADB), "-s", SERIAL, "shell", "screenrecord", "--time-limit", "10", "/sdcard/photodrift-motion.mp4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(.5)
+    for direction in ("up", "left", "right", "left", "down"):
+        swipe(direction, bounds)
+    recorder.wait(timeout=15)
+    adb("pull", "/sdcard/photodrift-motion.mp4", str(OUT / "motion.mp4"))
+    crash = adb("logcat", "-d", "-b", "crash")
+    check(APP not in crash, "no app crash during gestures and trash flows")
+    (OUT / "results.json").write_text(json.dumps({"passed": checks, "android": 17, "api": 37}, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        screenshot("failure")
+        raise
+    finally:
+        adb("shell", "settings", "put", "global", "animator_duration_scale", "1")
