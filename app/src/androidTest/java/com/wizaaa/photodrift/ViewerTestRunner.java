@@ -27,6 +27,7 @@ public final class ViewerTestRunner extends Instrumentation {
     private boolean navigationSuite;
     private boolean handoffSuite;
     private boolean motionSuite;
+    private String motionVariant;
     private boolean previewSuite;
     private boolean feedbackSuite;
 
@@ -35,7 +36,8 @@ public final class ViewerTestRunner extends Instrumentation {
         swipeSuite = arguments != null && "swipe".equals(arguments.getString("suite"));
         navigationSuite = arguments != null && "navigation".equals(arguments.getString("suite"));
         handoffSuite = arguments != null && "handoff".equals(arguments.getString("suite"));
-        motionSuite = arguments != null && "motion".equals(arguments.getString("suite"));
+        motionVariant=arguments==null?"":arguments.getString("suite","");
+        motionSuite = motionVariant.startsWith("motion");
         previewSuite = arguments != null && "preview".equals(arguments.getString("suite"));
         feedbackSuite = arguments != null && "feedback".equals(arguments.getString("suite"));
         start();
@@ -45,9 +47,9 @@ public final class ViewerTestRunner extends Instrumentation {
         if (swipeSuite) { SwipeCardChecks.run(this); return; }
         if (navigationSuite) { NavigationChecks.run(this); return; }
         if (handoffSuite) { HandoffChecks.run(this); return; }
-        if (motionSuite) { MotionChecks.run(this); return; }
+        if (motionSuite) { MotionChecks.run(this,motionVariant); return; }
         if (previewSuite) { PreviewChecks.run(this); return; }
-        if (feedbackSuite) { FeedbackChecks.run(this); return; }
+        if (feedbackSuite) { DockChecks.run(this); return; }
         Bundle result = new Bundle();
         int resultCode = Activity.RESULT_CANCELED;
         try {

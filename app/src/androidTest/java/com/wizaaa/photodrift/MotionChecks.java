@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** The same real out-and-back touch path; tracks layout traversal and full frame timing. */
 final class MotionChecks {
-    static void run(Instrumentation test) {
+    static void run(Instrumentation test,String variant) {
         Activity activity=null; Bundle result=new Bundle(); int code=Activity.RESULT_CANCELED;
         HandlerThread collector=new HandlerThread("motion-metrics"); collector.start();
         List<Long> frames=Collections.synchronizedList(new ArrayList<>());
@@ -40,6 +40,21 @@ final class MotionChecks {
                 catch(Exception error) {throw new RuntimeException(error);}
             });
             SystemClock.sleep(1000); test.waitForIdleSync();
+            test.runOnMainSync(() -> {
+                try {
+                    if("motion_z0".equals(variant))clearZ(target.getWindow().getDecorView());
+                    if("motion_tools_hidden".equals(variant)){
+                        ((View)field("actions").get(target)).setVisibility(View.INVISIBLE);
+                        ((View)field("counter").get(target)).setVisibility(View.INVISIBLE);
+                        ((View)((View)field("favoritesButton").get(target)).getParent()).setVisibility(View.INVISIBLE);
+                        ((View)field("metadata").get(target)).setVisibility(View.INVISIBLE);
+                    }
+                    if("motion_single".equals(variant)){
+                        View back=(View)field("backCard").get(target);((android.view.ViewGroup)back.getParent()).removeView(back);
+                    }
+                }catch(Exception error){throw new RuntimeException(error);}
+            });
+            SystemClock.sleep(250);test.waitForIdleSync();
             View card=(View)field("canvas").get(target); int[] position=new int[2];
             test.runOnMainSync(() -> {card.getLocationOnScreen(position);target.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(traversals::incrementAndGet);});
             target.getWindow().addOnFrameMetricsAvailableListener(metrics,new Handler(collector.getLooper()));
@@ -60,7 +75,7 @@ final class MotionChecks {
             if(!Float.isNaN(idleRate[0]))throw new AssertionError("idle retained frame rate request "+idleRate[0]);
             if(traversals.get()>4)throw new AssertionError("dragging caused "+traversals.get()+" layout traversals");
             if(frames.size()<20)throw new AssertionError("insufficient rendered frames");
-            result.putString("stream","motion passed; moves="+events+"; layoutTraversals="+traversals.get()
+            result.putString("stream",variant+" passed; moves="+events+"; layoutTraversals="+traversals.get()
                     +"; frame p50/p95="+p(frames,.5)+"/"+p(frames,.95)+"ms; layout p95="+p(layouts,.95)
                     +"ms; draw p95="+p(draws,.95)+"ms; samples="+frames.size()+"\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
@@ -68,6 +83,7 @@ final class MotionChecks {
         test.finish(code,result);
     }
     private static Field field(String name)throws Exception{Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f;}
+    private static void clearZ(View view){view.setElevation(0);view.setTranslationZ(0);if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)clearZ(group.getChildAt(i));}}
     private static void inject(Instrumentation test,long start,int action,float x,float y){MotionEvent e=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,x,y,0);test.sendPointerSync(e);e.recycle();}
     private static double p(List<Long> values,double q){List<Long> copy; synchronized(values){copy=new ArrayList<>(values);}if(copy.isEmpty())return 0;Collections.sort(copy);return Math.round(copy.get(Math.min(copy.size()-1,(int)Math.ceil(copy.size()*q)-1))/10000.0)/100.0;}
 }

@@ -51,7 +51,9 @@ public final class MainActivity extends Activity {
     private final List<Photo> photos = new ArrayList<>();
     private PhotoSummary photoSummary;
     private PhotoDatabase database;
-    private LinearLayout root, actions, metadata;
+    private FrameLayout root;
+    private LinearLayout metadata;
+    private ActionDock actions;
     private final List<PhotoActionButton> actionButtons = new ArrayList<>();
     private int actionMode = -1;
     private boolean actionBatchLarge;
@@ -73,6 +75,7 @@ public final class MainActivity extends Activity {
     private final java.util.Set<Long> prefetching = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private TextView counter, detail, albumDetail, emptyMessage, trashCount;
     private ImageButton favoritesButton, trashButton;
+    private androidx.dynamicanimation.animation.SpringAnimation favoritePulseX,favoritePulseY;
     private int current = -1;
     private int favoriteIndex = 0;
     private int imageGeneration = 0;
@@ -152,6 +155,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if(favoritePulseX!=null){favoritePulseX.cancel();favoritePulseY.cancel();}
         imageGeneration++;
         worker.execute(database::close);
         worker.shutdown();
@@ -181,18 +185,27 @@ public final class MainActivity extends Activity {
     }
 
     private void buildUi() {
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
+        root=new FrameLayout(this);root.setBackgroundColor(BG);
+        root.setClipChildren(true);root.setClipToPadding(true);
         root.setOnApplyWindowInsetsListener((v,insets) -> {
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             root.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         setContentView(root);
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(24),0,dp(12),0);
-        root.addView(header,new LinearLayout.LayoutParams(-1,dp(52)));
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(20),0,dp(20),0);
+        root.addView(header,new FrameLayout.LayoutParams(-1,dp(56),Gravity.TOP));
+        counter=label("读取照片中…",14,WHITE,true);counter.setId(R.id.review_progress);
+        counter.setPadding(dp(12),0,dp(12),0);counter.setSingleLine(true);counter.setEllipsize(android.text.TextUtils.TruncateAt.END);counter.setFontFeatureSettings("tnum");
+        counter.setMaxWidth(Math.max(dp(92),Math.min(dp(200),getWindowManager().getCurrentWindowMetrics().getBounds().width()-dp(196))));
+        counter.setBackground(new FloatingSurface(this,20));
+        header.addView(counter,new LinearLayout.LayoutParams(-2,dp(40)));
+        header.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER);tools.setBackground(new FloatingSurface(this,24));
+        header.addView(tools,new LinearLayout.LayoutParams(dp(144),dp(48)));
         favoritesButton=iconButton(R.drawable.ic_favorite,"收藏夹",MUTED,Color.TRANSPARENT,48);
         favoritesButton.setOnClickListener(v -> {if(!canvas.isTransitioning())toggleFavorites();});
-        header.addView(favoritesButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        FrameLayout trashControl=new FrameLayout(this);header.addView(trashControl,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        tools.addView(favoritesButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        FrameLayout trashControl=new FrameLayout(this);tools.addView(trashControl,new LinearLayout.LayoutParams(dp(48),dp(48)));
         trashButton=iconButton(R.drawable.ic_trash,"待回收 0",MUTED,Color.TRANSPARENT,48);trashButton.setOnClickListener(v -> toggleTrash());
         trashControl.addView(trashButton,new FrameLayout.LayoutParams(-1,-1));
         trashCount=label("",10,BG,true);trashCount.setGravity(Gravity.CENTER);trashCount.setMinWidth(dp(15));
@@ -201,13 +214,9 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams countLp=new FrameLayout.LayoutParams(-2,dp(15),Gravity.TOP|Gravity.END);countLp.topMargin=dp(3);countLp.setMarginEnd(dp(2));
         trashControl.addView(trashCount,countLp);
         ImageButton more=iconButton(R.drawable.ic_more,"更多",MUTED,Color.TRANSPARENT,48);more.setOnClickListener(v -> showMenu(more));
-        header.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        counter=label("读取照片中…",14,WHITE,true);counter.setId(R.id.review_progress);
-        counter.setSingleLine(true);counter.setEllipsize(android.text.TextUtils.TruncateAt.END);counter.setFontFeatureSettings("tnum");
-        header.addView(counter,0,new LinearLayout.LayoutParams(0,-1,1));
+        tools.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
         deck=new FrameLayout(this);deck.setClipChildren(true);deck.setClipToPadding(true);
-        LinearLayout.LayoutParams deckLp=new LinearLayout.LayoutParams(-1,0,1);deckLp.topMargin=dp(8);deckLp.bottomMargin=dp(8);
-        root.addView(deck,deckLp);
+        root.addView(deck,0,new FrameLayout.LayoutParams(-1,-1));
         backCard=new SwipeCard(this);backCard.setEnabled(false);backCard.setTranslationZ(0);
         backCard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         backCard.setOnClickListener(v -> openDetails());backCard.setContentDescription("查看照片");
@@ -259,8 +268,11 @@ public final class MainActivity extends Activity {
                 }
             }
             @Override public void onDrag(String direction, float progress) { updateActionFeedback(direction, progress); updateBackdrop(direction, progress); }
+            @Override public android.graphics.RectF viewport() { return photoViewport(); }
+            @Override public android.graphics.PointF destination(String direction) { return actionDestination(direction); }
+            @Override public void onRelease(String direction,long duration,android.animation.TimeInterpolator easing) { releasePreview(direction,duration,easing); }
             @Override public void onCommit(String direction) { prepareSwipe(direction); }
-            @Override public void onSwipe(String direction) { swipe(direction); }
+            @Override public void onSwipe(String direction) { if("up".equals(direction))pulseFavorite();swipe(direction); }
         };
         canvas.setListener(gestures); backCard.setListener(gestures);
 
@@ -272,23 +284,24 @@ public final class MainActivity extends Activity {
         detail=label("",14,WHITE,false);detail.setId(R.id.photo_date);detail.setSingleLine(true);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);detail.setMinHeight(dp(28));
         metadata.addView(detail,new LinearLayout.LayoutParams(largeText?-1:0,-2,largeText?0:1));
         albumDetail=label("",12,MUTED,false);albumDetail.setId(R.id.photo_album);albumDetail.setSingleLine(true);albumDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        if(!largeText){albumDetail.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);albumDetail.setMaxWidth(dp(120));}
+        if(!largeText){albumDetail.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);albumDetail.setMaxWidth(dp(88));}
         LinearLayout.LayoutParams albumLp=new LinearLayout.LayoutParams(largeText?-1:-2,-2);if(!largeText)albumLp.setMarginStart(dp(12));
         albumDetail.setMinHeight(dp(24));metadata.addView(albumDetail,albumLp);
         updateMediaAccess();
-        actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER);actions.setPadding(dp(20),dp(8),dp(20),dp(16));
-        root.addView(actions,new LinearLayout.LayoutParams(-1,dp(76)));renderActions();
-        if(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-            root.removeView(header);root.removeView(deck);root.removeView(actions);deck.removeView(metadata);
-            root.setOrientation(LinearLayout.HORIZONTAL);
-            root.addView(deck,new LinearLayout.LayoutParams(0,-1,1));
-            LinearLayout side=new LinearLayout(this);side.setOrientation(LinearLayout.VERTICAL);
-            root.addView(side,new LinearLayout.LayoutParams(dp(340),-1));
-            side.addView(header,new LinearLayout.LayoutParams(-1,dp(52)));
-            metadata.setPadding(dp(24),dp(20),dp(24),0);
-            side.addView(metadata,new LinearLayout.LayoutParams(-1,-2));
-            side.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));
-            side.addView(actions,new LinearLayout.LayoutParams(-1,dp(76)));
+        actions=new ActionDock(this);
+        FrameLayout actionBar=new FrameLayout(this);actionBar.setClipChildren(false);actionBar.setClipToPadding(false);
+        actionBar.addView(actions,new FrameLayout.LayoutParams(dp(304),dp(64),Gravity.CENTER));
+        actionBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            int width=Math.max(1,Math.min(dp(304),r-l-dp(32)));
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)actions.getLayoutParams();
+            if(lp.width!=width){lp.width=width;actions.setLayoutParams(lp);}
+        });
+        root.addView(actionBar,new FrameLayout.LayoutParams(-1,dp(84),Gravity.BOTTOM));renderActions();
+        if(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE){
+            deck.removeView(metadata);
+            FrameLayout.LayoutParams dockLp=(FrameLayout.LayoutParams)actions.getLayoutParams();dockLp.gravity=Gravity.CENTER_VERTICAL|Gravity.END;dockLp.setMarginEnd(dp(20));actions.setLayoutParams(dockLp);
+            metadata.setPadding(dp(12),dp(4),dp(12),dp(4));metadata.setBackground(new FloatingSurface(this,20));
+            FrameLayout.LayoutParams caption=new FrameLayout.LayoutParams(dp(304),-2,Gravity.BOTTOM|Gravity.START);caption.setMarginStart(dp(20));caption.bottomMargin=dp(22);root.addView(metadata,caption);
         }
     }
 
@@ -328,7 +341,7 @@ public final class MainActivity extends Activity {
         button.setOnClickListener(v -> {if(!busy&&!canvas.isTransitioning()&&pendingTrashIds.length==0)run.run();});
         actionButtons.add(button);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);
-        lp.setMargins(dp(4),0,dp(4),0);actions.addView(button,lp);updateActionEnabled(button);
+        actions.addView(button,lp);updateActionEnabled(button);
     }
 
     private void updateActionEnabled(PhotoActionButton button) {
@@ -339,6 +352,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateActionFeedback(String direction,float progress) {
+        actions.feedback(direction,progress);
         for(PhotoActionButton button:actionButtons)button.feedback(button.direction.equals(direction)?progress:0);
         if(metadata!=null) {
             metadata.animate().cancel();
@@ -492,14 +506,17 @@ public final class MainActivity extends Activity {
         if (deck.getWidth() == 0 || deck.getHeight() == 0) return;
         boolean captionInDeck=metadata==null||metadata.getParent()==deck;
         int metaHeight=captionInDeck?(metadata==null?dp(32):Math.max(dp(32),metadata.getMeasuredHeight())):0;
-        int availableWidth = Math.max(1,deck.getWidth()-dp(32)), availableHeight = Math.max(1,deck.getHeight()-metaHeight-dp(24));
+        boolean portrait=getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int insetTop=portrait?dp(64):0,insetBottom=portrait?dp(92):0;
+        int contentHeight=Math.max(1,deck.getHeight()-insetTop-insetBottom);
+        int availableWidth = Math.max(1,deck.getWidth()-dp(32)), availableHeight = Math.max(1,contentHeight-metaHeight-dp(24));
         int width = availableWidth, height = availableHeight;
         if (bitmap != null) {
             float factor = Math.min(availableWidth / (float) bitmap.getWidth(), availableHeight / (float) bitmap.getHeight());
             width = Math.round(bitmap.getWidth() * factor); height = Math.round(bitmap.getHeight() * factor);
         }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
-        int top=Math.max(dp(4),(deck.getHeight()-height-metaHeight-(captionInDeck?dp(12):0))/2);
+        int top=insetTop+Math.max(dp(4),(contentHeight-height-metaHeight-(captionInDeck?dp(12):0))/2);
         if (lp.width != width || lp.height != height || lp.topMargin!=top || lp.gravity!=(Gravity.TOP|Gravity.CENTER_HORIZONTAL)) {
             lp.width = width; lp.height = height; lp.gravity = Gravity.TOP|Gravity.CENTER_HORIZONTAL;lp.topMargin=top;card.setLayoutParams(lp);
         }
@@ -509,32 +526,89 @@ public final class MainActivity extends Activity {
     private void positionMetadata(int width,int top) {
         if(metadata==null||metadata.getParent()!=deck)return;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)metadata.getLayoutParams();
-        int targetWidth=Math.min(Math.max(width,dp(248)),Math.max(1,deck.getWidth()-dp(48)));
+        int targetWidth=Math.min(Math.max(width,dp(304)),Math.max(1,deck.getWidth()-dp(48)));
         if(lp.width!=targetWidth||lp.topMargin!=top){lp.width=targetWidth;lp.topMargin=top;metadata.setLayoutParams(lp);}
     }
 
-    private void updateBackdrop(String direction, float progress) {
-        if (backdropDeferred) return;
-        float previousProgress = dragProgress;
-        dragProgress = progress;
-        dragDirection = direction;
-        Photo target = "right".equals(direction) ? previousPreview : nextPreview;
-        Bitmap bitmap = target == null ? null : thumbnails.get(target.id);
-        if (bitmap == null) { backCard.setVisibility(View.INVISIBLE); return; }
-        if (!(backImage.getDrawable() instanceof BitmapDrawable) || ((BitmapDrawable)backImage.getDrawable()).getBitmap()!=bitmap)
-            backImage.setImageBitmap(bitmap);
-        backImage.setVisibility(View.VISIBLE);
-        fitCard(backCard, bitmap);
-        backCard.setVisibility(View.VISIBLE);
-        float amount = Math.max(0, Math.min(1, progress));
-        backCard.animate().cancel();
-        if (amount == 0 && previousProgress > 0 && !canvas.isDragging()) {
-            backCard.animate().scaleX(.965f).scaleY(.965f).translationY(dp(6)).alpha(0)
-                    .setDuration(250).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-        } else {
-            backCard.setScaleX(.965f + amount * .035f); backCard.setScaleY(backCard.getScaleX());
-            backCard.setTranslationY(dp(6) * (1 - amount)); backCard.setAlpha(Math.min(1, amount * 2.4f));
+    private android.graphics.RectF photoViewport() {
+        int[] stage=new int[2],frame=new int[2];deck.getLocationOnScreen(stage);root.getLocationOnScreen(frame);
+        return new android.graphics.RectF(frame[0]+root.getPaddingLeft()-stage[0],frame[1]+root.getPaddingTop()-stage[1],
+                frame[0]+root.getWidth()-root.getPaddingRight()-stage[0],frame[1]+root.getHeight()-root.getPaddingBottom()-stage[1]);
+    }
+
+    private android.graphics.PointF actionDestination(String direction) {
+        if(!"up".equals(direction)&&!"down".equals(direction))return null;
+        View target=favoritesButton;
+        if("down".equals(direction)){target=actions;for(PhotoActionButton button:actionButtons)if("down".equals(button.direction)){target=button;break;}}
+        int[] stage=new int[2],point=new int[2];deck.getLocationOnScreen(stage);target.getLocationOnScreen(point);
+        float x=point[0]-stage[0]+target.getWidth()/2f,y=point[1]-stage[1]+target.getHeight()/2f;
+        float currentY=canvas.getTop()+canvas.getHeight()/2f+canvas.getTranslationY();
+        if("down".equals(direction)?currentY>=y:currentY<=y)return null;
+        return new android.graphics.PointF(x,y);
+    }
+
+    private void pulseFavorite(){
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled())return;
+        if(favoritePulseX==null){
+            favoritePulseX=new androidx.dynamicanimation.animation.SpringAnimation(favoritesButton,androidx.dynamicanimation.animation.DynamicAnimation.SCALE_X,1);
+            favoritePulseY=new androidx.dynamicanimation.animation.SpringAnimation(favoritesButton,androidx.dynamicanimation.animation.DynamicAnimation.SCALE_Y,1);
+            favoritePulseX.getSpring().setStiffness(650).setDampingRatio(.68f);favoritePulseY.getSpring().setStiffness(650).setDampingRatio(.68f);
         }
+        favoritePulseX.cancel();favoritePulseY.cancel();favoritesButton.setScaleX(.9f);favoritesButton.setScaleY(.9f);
+        favoritePulseX.setStartVelocity(2.2f).start();favoritePulseY.setStartVelocity(2.2f).start();
+    }
+
+    private boolean bindPreview(String direction) {
+        Photo target="right".equals(direction)?previousPreview:nextPreview;
+        Bitmap bitmap=target==null?null:thumbnails.get(target.id);
+        if(bitmap==null){backCard.setVisibility(View.INVISIBLE);return false;}
+        if(!(backImage.getDrawable() instanceof BitmapDrawable)||((BitmapDrawable)backImage.getDrawable()).getBitmap()!=bitmap)backImage.setImageBitmap(bitmap);
+        backImage.setVisibility(View.VISIBLE);fitCard(backCard,bitmap);return true;
+    }
+
+    private float previewOrigin(String direction) {
+        android.graphics.RectF bounds=photoViewport();
+        int width=((FrameLayout.LayoutParams)backCard.getLayoutParams()).width;
+        return "right".equals(direction)?bounds.left-deck.getWidth()/2f-width/2f-dp(20):bounds.right-deck.getWidth()/2f+width/2f+dp(20);
+    }
+
+    private void updateBackdrop(String direction,float progress) {
+        if(backdropDeferred)return;
+        String previousDirection=dragDirection;float previousProgress=dragProgress;
+        dragDirection=direction;dragProgress=progress;
+        boolean horizontal="left".equals(direction)||"right".equals(direction);
+        boolean wasHorizontal="left".equals(previousDirection)||"right".equals(previousDirection);
+        if(!horizontal||progress==0){
+            if(previousProgress>0&&wasHorizontal&&backCard.getVisibility()==View.VISIBLE){
+                backCard.animate().cancel();backCard.animate().translationX(previewOrigin(previousDirection)).alpha(0)
+                        .setDuration(210).setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
+            }else if(previousProgress==0){backCard.setVisibility(View.INVISIBLE);}
+            return;
+        }
+        if(!bindPreview(direction))return;
+        backCard.animate().cancel();backCard.animate().setStartDelay(0);backCard.setVisibility(View.VISIBLE);backCard.setScaleX(1);backCard.setScaleY(1);
+        backCard.setRotation(0);backCard.setTranslationY(0);backCard.setAlpha(1);
+        backCard.setTranslationX(previewOrigin(direction)+canvas.getTranslationX());
+    }
+
+    private void releasePreview(String direction,long duration,android.animation.TimeInterpolator easing) {
+        boolean horizontal="left".equals(direction)||"right".equals(direction);
+        updateActionFeedback(direction,1);actions.confirm();
+        boolean ready=bindPreview(direction);backdropDeferred=true;
+        if(!ready)return;
+        backCard.animate().cancel();backCard.setVisibility(View.VISIBLE);backCard.setRotation(0);
+        if(horizontal){
+            backCard.setTranslationX(previewOrigin(direction)+canvas.getTranslationX());
+            backCard.setTranslationY(0);backCard.setScaleX(1);backCard.setScaleY(1);backCard.setAlpha(1);
+        }else{
+            backCard.setTranslationX(0);backCard.setTranslationY(dp(5));backCard.setScaleX(.96f);backCard.setScaleY(.96f);backCard.setAlpha(0);
+        }
+        if(duration==0||!android.animation.ValueAnimator.areAnimatorsEnabled()){
+            backCard.setTranslationX(0);backCard.setTranslationY(0);backCard.setScaleX(1);backCard.setScaleY(1);backCard.setAlpha(1);return;
+        }
+        long delay=horizontal?0:Math.min(40,duration/5);
+        backCard.animate().translationX(0).translationY(0).scaleX(1).scaleY(1).alpha(1).setStartDelay(delay)
+                .setDuration(duration-delay).setInterpolator(horizontal?easing:new android.view.animation.PathInterpolator(.2f,.86f,.3f,1)).withEndAction(null).start();
     }
 
     private Bitmap thumbnail(Photo photo) {
@@ -575,7 +649,7 @@ public final class MainActivity extends Activity {
                     || ((BitmapDrawable) backImage.getDrawable()).getBitmap() != bitmap) backImage.setImageBitmap(bitmap);
             backImage.setVisibility(View.VISIBLE);
             fitCard(backCard, bitmap);
-            backCard.animate().cancel();
+            backCard.animate().cancel();backCard.animate().setStartDelay(0);
             backCard.setVisibility(View.VISIBLE); backCard.setAlpha(1);
             backCard.setScaleX(1); backCard.setScaleY(1); backCard.setTranslationX(0); backCard.setTranslationY(0);
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) backCard.getLayoutParams();

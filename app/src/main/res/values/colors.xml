@@ -1,11 +1,14 @@
 <resources>
-    <color name="canvas">#F8FAFB</color>
+    <color name="canvas">#F5F6F8</color>
     <color name="control_surface">#EAF0F2</color>
     <color name="raised_surface">#FFFFFF</color>
-    <color name="ink">#182126</color>
-    <color name="secondary_ink">#65737B</color>
-    <color name="favorite">#17584F</color>
-    <color name="recycle">#982F3B</color>
+    <color name="ink">#20252B</color>
+    <color name="secondary_ink">#616D78</color>
+    <color name="favorite">#16675B</color>
+    <color name="recycle">#9B3A4A</color>
     <color name="on_favorite">#FFFFFF</color>
     <color name="control_outline">#DCE5E3</color>
+    <color name="floating_top">#F7FFFFFF</color>
+    <color name="floating_bottom">#ECEDF1F5</color>
+    <color name="floating_edge">#D6FFFFFF</color>
 </resources>

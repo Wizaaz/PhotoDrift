@@ -24,6 +24,9 @@ final class SwipeCard extends RoundedFrame {
         int icon(String direction);
         void onDrag(String direction, float progress);
         default void onCommit(String direction) { }
+        default android.graphics.RectF viewport() { return null; }
+        default android.graphics.PointF destination(String direction) { return null; }
+        default void onRelease(String direction,long duration,android.animation.TimeInterpolator easing) { }
         void onSwipe(String direction);
     }
 
@@ -162,26 +165,30 @@ final class SwipeCard extends RoundedFrame {
         outgoing = direction;
         releaseVelocity();
         badgeDirection = direction;
-        listener.onDrag(direction, 1);
         listener.onCommit(direction);
         float x = getTranslationX(), y = getTranslationY();
         boolean horizontal="left".equals(direction)||"right".equals(direction);
         android.view.View parent=getParent() instanceof android.view.View?(android.view.View)getParent():getRootView();
+        android.graphics.RectF viewport=listener.viewport();
+        if(viewport==null)viewport=new android.graphics.RectF(0,0,parent.getWidth(),parent.getHeight());
+        android.graphics.PointF destination=listener.destination(direction);
         boolean recycling="down".equals(direction);
-        float scale=recycling?.82f:getScaleX();
-        float rotation=horizontal?("left".equals(direction)?-6:6):recycling?Math.max(-3.5f,Math.min(3.5f,getRotation()*1.4f)):getRotation();
+        float scale=destination!=null?Math.min(.10f,dp(22)/(float)Math.max(1,Math.max(getWidth(),getHeight()))):recycling?.82f:getScaleX();
+        float rotation=destination!=null?0:horizontal?("left".equals(direction)?-3:3):getRotation();
         double radians=Math.toRadians(rotation);
         float rotatedWidth=scale*(float)(getWidth()*Math.abs(Math.cos(radians))+getHeight()*Math.abs(Math.sin(radians)));
         float rotatedHeight=scale*(float)(getHeight()*Math.abs(Math.cos(radians))+getWidth()*Math.abs(Math.sin(radians)));
         float centerX=getLeft()+getWidth()/2f, centerY=getTop()+getHeight()/2f;
         switch (direction) {
-            case "left": x = -centerX-rotatedWidth/2-dp(12); break;
-            case "right": x = parent.getWidth()-centerX+rotatedWidth/2+dp(12); break;
-            case "down": y = parent.getHeight()-centerY+rotatedHeight/2+dp(12); break;
-            default: y = -centerY-rotatedHeight/2-dp(12); break;
+            case "left": x = viewport.left-centerX-rotatedWidth/2-dp(12); break;
+            case "right": x = viewport.right-centerX+rotatedWidth/2+dp(12); break;
+            case "down": y = viewport.bottom-centerY+rotatedHeight/2+dp(12); break;
+            default: y = viewport.top-centerY-rotatedHeight/2-dp(12); break;
         }
+        if(destination!=null){x=destination.x-centerX;y=destination.y-centerY;}
         boolean alreadyOutside=horizontal?(x<0?getTranslationX()<=x:getTranslationX()>=x):(y<0?getTranslationY()<=y:getTranslationY()>=y);
-        if (alreadyOutside || !ValueAnimator.areAnimatorsEnabled()) {
+        if ((alreadyOutside&&destination==null) || !ValueAnimator.areAnimatorsEnabled()) {
+            listener.onRelease(direction,0,null);
             setAlpha(0);
             listener.onSwipe(direction);
             return;
@@ -190,11 +197,13 @@ final class SwipeCard extends RoundedFrame {
         float axisVelocity=horizontal?velocityX:velocityY;
         float signedVelocity=axisVelocity*Math.signum(horizontal?x-getTranslationX():y-getTranslationY());
         float baseline=(horizontal?parent.getWidth():parent.getHeight())*4f;
-        long duration=Math.round(Math.max(145,Math.min(230,1000*remaining/Math.max(baseline,signedVelocity))));
+        long duration=Math.round(Math.max(destination==null?170:220,Math.min(destination==null?260:280,1000*remaining/Math.max(baseline,signedVelocity))));
         // The first Bezier tangent carries release momentum; no position or scale reset at lift-off.
         float tangent=.22f*Math.max(.35f,Math.min(3,signedVelocity*duration/(1000*Math.max(1,remaining))));
+        PathInterpolator easing=new PathInterpolator(.22f,tangent,.34f,1);
+        listener.onRelease(direction,duration,easing);
         animate().translationX(x).translationY(y).rotation(rotation).scaleX(scale).scaleY(scale).alpha(1)
-                .setDuration(duration).setInterpolator(new PathInterpolator(.22f, tangent, .34f, 1))
+                .setDuration(duration).setInterpolator(easing)
                 .setListener(new AnimatorListenerAdapter() {
                     private boolean cancelled;
                     @Override public void onAnimationCancel(Animator animation) { cancelled = true; }

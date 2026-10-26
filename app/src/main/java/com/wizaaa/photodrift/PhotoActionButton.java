@@ -3,13 +3,6 @@ package com.wizaaa.photodrift;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.PixelFormat;
-import android.graphics.LinearGradient;
-import android.graphics.Rect;
-import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -31,7 +24,6 @@ final class PhotoActionButton extends LinearLayout {
     private final float density;
     private final SpringAnimation springX,springY;
     private float lastProgress=-1;
-    private ActionHalo halo;
     final String direction;
 
     PhotoActionButton(Context context){this(context,R.drawable.ic_next,"下一张",context.getColor(R.color.ink),"left",true);}
@@ -47,7 +39,12 @@ final class PhotoActionButton extends LinearLayout {
         float radius=dp(compact?24:18);fill.setColor(base);fill.setCornerRadius(radius);
         if(!compact&&!primary)fill.setStroke(Math.max(1,Math.round(density*.65f)),context.getColor(R.color.control_outline));
         GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(radius);
-        if(compact){halo=new ActionHalo(tint,false);setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),halo,new ActionHalo(Color.WHITE,true)));}
+        if(compact){
+            GradientDrawable circle=new GradientDrawable();circle.setShape(GradientDrawable.OVAL);circle.setColor(Color.WHITE);
+            android.graphics.drawable.LayerDrawable centered=new android.graphics.drawable.LayerDrawable(new Drawable[]{circle});
+            centered.setLayerSize(0,dp(46),dp(46));centered.setLayerGravity(0,Gravity.CENTER);
+            setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),null,centered));
+        }
         else setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),fill,mask));
         icon=new ImageView(context);icon.setImageResource(drawable);icon.setImageTintList(ColorStateList.valueOf(content));
         int iconSize=dp(compact&&("up".equals(direction)||"down".equals(direction))?26:24);
@@ -64,8 +61,7 @@ final class PhotoActionButton extends LinearLayout {
     void feedback(float progress){
         if(!isEnabled())progress=0;
         progress=Math.max(0,Math.min(1,progress));if(Math.abs(progress-lastProgress)<.002f)return;lastProgress=progress;
-        if(compact){halo.progress=progress;halo.invalidateSelf();}
-        else{
+        if(!compact){
             float amount=progress*.10f;int target=primary?Color.WHITE:tint;
             fill.setColor(Color.rgb(Math.round(Color.red(base)*(1-amount)+Color.red(target)*amount),Math.round(Color.green(base)*(1-amount)+Color.green(target)*amount),Math.round(Color.blue(base)*(1-amount)+Color.blue(target)*amount)));
         }
@@ -93,33 +89,5 @@ final class PhotoActionButton extends LinearLayout {
     @Override public CharSequence getAccessibilityClassName(){return "android.widget.Button";}
     private int dp(float value){return Math.round(value*density);}
 
-    /** Fixed circular feedback inside an invisible touch target; never stretches into a pill. */
-    private final class ActionHalo extends Drawable {
-        final int color;final boolean mask;
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        final RectF ring=new RectF();
-        LinearGradient surface;
-        float progress;
-        ActionHalo(int color,boolean mask){this.color=color;this.mask=mask;}
-        private float radius(){return Math.max(0,Math.min(dp(24),Math.min(getBounds().width(),getBounds().height())/2f-dp(3)));}
-        @Override protected void onBoundsChange(Rect bounds){
-            if(!mask){float y=bounds.exactCenterY(),r=radius();if(r>0)surface=new LinearGradient(0,y-r,0,y+r,
-                    (color&0xFFFFFF)|0x1C000000,(color&0xFFFFFF)|0x0A000000,Shader.TileMode.CLAMP);}
-        }
-        @Override public void draw(Canvas canvas){
-            float x=getBounds().exactCenterX(),y=getBounds().exactCenterY(),radius=radius();
-            paint.setStyle(Paint.Style.FILL);paint.setColor(color);paint.setShader(mask?null:surface);paint.setAlpha(mask?255:Math.round(progress*255));
-            canvas.drawCircle(x,y,radius,paint);
-            paint.setShader(null);
-            if(!mask&&progress>0){
-                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density*1.5f);paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setAlpha(Math.round(progress*26));canvas.drawCircle(x,y,radius,paint);
-                paint.setAlpha(Math.round(progress*230));ring.set(x-radius,y-radius,x+radius,y+radius);
-                if(progress>=.999f)canvas.drawCircle(x,y,radius,paint);else canvas.drawArc(ring,-90,360*progress,false,paint);
-            }
-        }
-        @Override public void setAlpha(int alpha) { }
-        @Override public void setColorFilter(android.graphics.ColorFilter filter) { }
-        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-    }
+    int actionTint(){return tint;}
 }
