@@ -63,16 +63,22 @@ def tap_text(text, prefix=False):
 
 
 def photo_bounds():
-    node = next(n for n in ui().iter("node") if n.get("class") == "android.widget.ImageView")
+    node = next(n for n in ui().iter("node") if n.get("class") == "android.widget.ImageView" and n.get("content-desc", "").startswith("memory-"))
     return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+
+
+def photo_name():
+    return next(n.get("content-desc").split("，")[0] for n in ui().iter("node")
+                if n.get("class") == "android.widget.ImageView" and n.get("content-desc", "").startswith("memory-"))
 
 
 def swipe(direction, bounds=None, small=False):
     x1, y1, x2, y2 = bounds or photo_bounds()
     x, y = (x1+x2)//2, (y1+y2)//2
-    end = {"up": (x, y1+20), "down": (x, y2-20), "left": (x1+8, y), "right": (x2-8, y)}[direction]
+    end = {"up": (x, y-max(350, (y2-y1)//2-20)), "down": (x, y+max(350, (y2-y1)//2-20)),
+           "left": (x1+8, y), "right": (x2-8, y)}[direction]
     if small:
-        end = (x+12, y+12)
+        end = (x+45, y+45)
     adb("shell", "input", "swipe", str(x), str(y), str(end[0]), str(end[1]), "350")
     time.sleep(.9)
 
@@ -112,6 +118,8 @@ def seed():
         draw.text((65, 1060), f"PhotoDrift / test memory {i+1:02}", fill="white", font_size=30)
         file = fixture / f"memory-{i+1:02}.jpg"
         image.save(file)
+        dimensions = [(900, 1200), (1600, 900), (1600, 400), (700, 1600)][i % 4]
+        image.resize(dimensions, Image.Resampling.LANCZOS).save(file)
         target = "/sdcard/Pictures/PhotoDrift-QA/" + file.name
         adb("push", str(file), target)
         adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + target)
@@ -131,17 +139,26 @@ def main():
     launch()
     wait_for(lambda: len(statuses()) >= 12, "synthetic photos were not scanned")
     screenshot("01-review")
+    first = photo_name()
+    bounds = photo_bounds()
+    original = Image.open(OUT / "photos" / first)
+    check(abs((bounds[2]-bounds[0])/(bounds[3]-bounds[1])-original.width/original.height)<.025,
+          "photo card follows the photograph's own aspect ratio")
     visible = ET.tostring(ui(), encoding="unicode")
     check("一次授权" not in visible and "一次，只看一张" not in visible and "上滑跳过" not in visible,
           "review contains no authorization banner, slogan, or gesture tutorial")
     initial = statuses()
     swipe("down", small=True)
     check(statuses() == initial, "short drag springs back without changing a photo")
-    swipe("right")
-    check(count(2) == 1, "right swipe favorites exactly one photo")
     swipe("left")
+    check(count(1) == 1 and count(2) == 0, "left swipe browses next without favoriting")
+    swipe("right")
+    check(photo_name() == first, "right swipe returns to the previous photograph")
     swipe("up")
-    check(count(2) == 1, "left history + up skip preserves an existing favorite")
+    check(count(2) == 1, "up swipe favorites exactly one photo")
+    swipe("right")
+    swipe("left")
+    check(count(2) == 1, "left/right browsing preserves an existing favorite")
     swipe("down")
     check(queued() == 1 and count(3) == 0, "down swipe without special permission queues without deleting")
     check(any(n.get("package") == APP and n.get("content-desc", "").startswith("待回收 1") for n in ui().iter("node")), "down swipe stays in app without an OS permission dialog")
@@ -149,8 +166,8 @@ def main():
     check(queued() == 1, "pending trash survives force-stop and relaunch")
     tap_text("待回收 ", prefix=True)
     screenshot("02-pending-trash")
-    swipe("up")
-    check(queued() == 0, "up in pending trash restores the photo")
+    tap_text("撤回这张")
+    check(queued() == 0, "explicit undo in pending trash restores the photo")
     tap_text("返回整理")
     swipe("down")
     swipe("down")
@@ -167,6 +184,7 @@ def main():
     adb("shell", "appops", "set", APP, "MANAGE_MEDIA", "allow")
     launch()
     tap_text("更多")
+    screenshot("00-rounded-menu")
     check(any(n.get("class") == "android.widget.CheckBox" and n.get("checked") == "true" for n in ui().iter("node")),
           "special media access is recognized in the overflow menu")
     adb("shell", "input", "keyevent", "4")
@@ -181,13 +199,33 @@ def main():
     screenshot("04-no-confirmation-mode")
     adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
     before = count(2)
-    swipe("right")
+    swipe("up")
     check(count(2) == before+1, "disabled system animations still commit exactly once")
     adb("shell", "settings", "put", "global", "animator_duration_scale", "1")
+    before_details = statuses()
+    x1, y1, x2, y2 = photo_bounds()
+    x, y = (x1+x2)//2, (y1+y2)//2
+    adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(1)
+    details_ui = ui()
+    check(any(n.get("resource-id", "").endswith("/photo_zoom") for n in details_ui.iter("node")), "photo tap opens full-screen details")
+    check(not any(n.get("text") for n in details_ui.iter("node") if n.get("package") == APP), "details contains no instructional text")
+    screenshot("05-details-fit")
+    # Double tap and two-pointer gestures use the native instrumentation runner;
+    # separate `adb input tap` processes cannot guarantee double-tap timing.
+    tap_text("在相册中打开")
+    foreground = adb("shell", "dumpsys", "activity", "activities")
+    top = [line for line in foreground.splitlines() if "topResumedActivity" in line]
+    check(top and APP not in top[0], "gallery button launches an external photo viewer")
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(.7)
+    tap_text("返回")
+    wait_for(lambda: "已整理" in ET.tostring(ui(), encoding="unicode"), "details did not return to review")
+    check(statuses() == before_details, "details and gallery navigation preserve photo decisions")
     bounds = photo_bounds()
     recorder = subprocess.Popen([str(ADB), "-s", SERIAL, "shell", "screenrecord", "--time-limit", "10", "/sdcard/photodrift-motion.mp4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(.5)
-    for direction in ("up", "left", "right", "left", "down"):
+    for direction in ("left", "right", "up", "right", "down"):
         swipe(direction, bounds)
     recorder.wait(timeout=15)
     adb("pull", "/sdcard/photodrift-motion.mp4", str(OUT / "motion.mp4"))

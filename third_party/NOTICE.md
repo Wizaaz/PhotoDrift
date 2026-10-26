@@ -1,6 +1,6 @@
 # Google Material Design Icons
 
-The `ic_back`, `ic_favorite`, `ic_more`, `ic_next`, `ic_restore`, `ic_trash`, and `ic_up` VectorDrawables are converted from Google's rounded Material Design Icons SVG paths.
+The `ic_back`, `ic_favorite`, `ic_more`, `ic_next`, `ic_open`, `ic_restore`, `ic_trash`, and `ic_up` VectorDrawables are converted from Google's rounded Material Design Icons SVG paths.
 
 Source: https://github.com/google/material-design-icons
 

@@ -9,6 +9,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="拾光整理"
         android:theme="@style/AppTheme">
+        <activity android:name=".PhotoViewerActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

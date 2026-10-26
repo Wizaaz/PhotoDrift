@@ -1,0 +1,5 @@
+<resources>
+    <item name="photo_zoom" type="id" />
+    <item name="viewer_back" type="id" />
+    <item name="open_gallery" type="id" />
+</resources>

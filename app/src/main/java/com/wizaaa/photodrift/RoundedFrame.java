@@ -1,0 +1,42 @@
+package com.wizaaa.photodrift;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Outline;
+import android.graphics.Path;
+import android.view.View;
+import android.view.ViewOutlineProvider;
+import android.widget.FrameLayout;
+
+/** Clips the complete surface and its children together, including while transformed. */
+class RoundedFrame extends FrameLayout {
+    private final Path clip = new Path();
+    private final float radius;
+
+    RoundedFrame(Context context) { this(context, 24); }
+
+    RoundedFrame(Context context, float radiusDp) {
+        super(context);
+        radius = radiusDp * getResources().getDisplayMetrics().density;
+        setClipToOutline(true);
+        setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        clip.reset();
+        clip.addRoundRect(0, 0, w, h, radius, radius, Path.Direction.CW);
+        invalidateOutline();
+    }
+
+    @Override public void draw(Canvas canvas) {
+        int save = canvas.save();
+        canvas.clipPath(clip);
+        super.draw(canvas);
+        canvas.restoreToCount(save);
+    }
+}
