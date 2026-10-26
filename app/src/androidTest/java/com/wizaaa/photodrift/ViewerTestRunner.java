@@ -30,6 +30,7 @@ public final class ViewerTestRunner extends Instrumentation {
     private String motionVariant;
     private boolean previewSuite;
     private boolean feedbackSuite;
+    private boolean layoutSuite;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -40,6 +41,7 @@ public final class ViewerTestRunner extends Instrumentation {
         motionSuite = motionVariant.startsWith("motion");
         previewSuite = arguments != null && "preview".equals(arguments.getString("suite"));
         feedbackSuite = arguments != null && "feedback".equals(arguments.getString("suite"));
+        layoutSuite = arguments != null && "layout".equals(arguments.getString("suite"));
         start();
     }
 
@@ -50,6 +52,7 @@ public final class ViewerTestRunner extends Instrumentation {
         if (motionSuite) { MotionChecks.run(this,motionVariant); return; }
         if (previewSuite) { PreviewChecks.run(this); return; }
         if (feedbackSuite) { DockChecks.run(this); return; }
+        if (layoutSuite) { ActionLayoutChecks.run(this); return; }
         Bundle result = new Bundle();
         int resultCode = Activity.RESULT_CANCELED;
         try {

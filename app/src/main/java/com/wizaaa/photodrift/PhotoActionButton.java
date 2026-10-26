@@ -17,10 +17,9 @@ import androidx.dynamicanimation.animation.SpringForce;
 
 /** Action hierarchy and release response use existing surfaces and transform properties only. */
 final class PhotoActionButton extends LinearLayout {
-    private final GradientDrawable fill=new GradientDrawable();
     private final ImageView icon;
-    private final int base,tint;
-    private final boolean compact,primary;
+    private final int tint;
+    private final boolean compact;
     private final float density;
     private final SpringAnimation springX,springY;
     private float lastProgress=-1;
@@ -30,14 +29,11 @@ final class PhotoActionButton extends LinearLayout {
 
     PhotoActionButton(Context context,int drawable,String caption,int tint,String direction,boolean compact){
         super(context);this.tint=tint;this.direction=direction;this.compact=compact;
-        primary=!compact&&(caption.equals("收藏")||caption.equals("选择照片"));
         density=getResources().getDisplayMetrics().density;
-        base=compact?Color.TRANSPARENT:primary?tint:context.getColor(R.color.raised_surface);
-        int content=primary?context.getColor(R.color.on_favorite):tint;
+        int content=tint;
         setOrientation(HORIZONTAL);setGravity(Gravity.CENTER);setClickable(true);setFocusable(true);setPadding(dp(10),0,dp(10),0);
         setContentDescription(caption);setTooltipText(caption);
-        float radius=dp(compact?24:18);fill.setColor(base);fill.setCornerRadius(radius);
-        if(!compact&&!primary)fill.setStroke(Math.max(1,Math.round(density*.65f)),context.getColor(R.color.control_outline));
+        float radius=dp(18);
         GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(radius);
         if(compact){
             GradientDrawable circle=new GradientDrawable();circle.setShape(GradientDrawable.OVAL);circle.setColor(Color.WHITE);
@@ -45,15 +41,18 @@ final class PhotoActionButton extends LinearLayout {
             centered.setLayerSize(0,dp(46),dp(46));centered.setLayerGravity(0,Gravity.CENTER);
             setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),null,centered));
         }
-        else setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),fill,mask));
+        else setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),null,mask));
         icon=new ImageView(context);icon.setImageResource(drawable);icon.setImageTintList(ColorStateList.valueOf(content));
         int iconSize=dp(compact&&("up".equals(direction)||"down".equals(direction))?26:24);
         icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(icon,new LayoutParams(iconSize,iconSize));
-        TextView label=new TextView(context);label.setText(caption.equals("返回整理")?"返回":caption.equals("撤回这张")?"撤回":caption);
+        String text=caption.equals("返回整理")?"返回":caption.equals("撤回这张")?"撤回":caption;
+        if(caption.matches("回收\\d+张"))text=caption.substring(0,caption.length()-1);
+        float fontScale=getResources().getConfiguration().fontScale;
+        if(!compact&&(text.length()>2||fontScale>1.3f))icon.setVisibility(GONE);
+        TextView label=new TextView(context);label.setText(text);
         label.setTextColor(content);label.setTextSize(14);label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        if(!compact&&getResources().getConfiguration().fontScale>1.6f){icon.setVisibility(GONE);if(caption.contains("回收"))label.setText("回收");else if(caption.equals("取消收藏"))label.setText("取消");}
-        if(!compact){LayoutParams lp=new LayoutParams(-2,-2);lp.setMarginStart(dp(7));addView(label,lp);}
+        label.setSingleLine(false);label.setMaxLines(2);label.setGravity(Gravity.CENTER);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if(!compact){LayoutParams lp=new LayoutParams(0,-2,1);if(icon.getVisibility()==VISIBLE)lp.setMarginStart(dp(7));addView(label,lp);}
         springX=iconSpring(DynamicAnimation.SCALE_X);springY=iconSpring(DynamicAnimation.SCALE_Y);
         setMinimumHeight(dp(52));setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(context,R.animator.button_press));
     }
@@ -61,10 +60,6 @@ final class PhotoActionButton extends LinearLayout {
     void feedback(float progress){
         if(!isEnabled())progress=0;
         progress=Math.max(0,Math.min(1,progress));if(Math.abs(progress-lastProgress)<.002f)return;lastProgress=progress;
-        if(!compact){
-            float amount=progress*.10f;int target=primary?Color.WHITE:tint;
-            fill.setColor(Color.rgb(Math.round(Color.red(base)*(1-amount)+Color.red(target)*amount),Math.round(Color.green(base)*(1-amount)+Color.green(target)*amount),Math.round(Color.blue(base)*(1-amount)+Color.blue(target)*amount)));
-        }
         // The touch target and halo stay inside the padded row. Only the glyph moves.
         icon.setTranslationY(-dp(2)*progress);
         float scale=1+progress*.06f;

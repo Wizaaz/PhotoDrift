@@ -290,13 +290,13 @@ public final class MainActivity extends Activity {
         updateMediaAccess();
         actions=new ActionDock(this);
         FrameLayout actionBar=new FrameLayout(this);actionBar.setClipChildren(false);actionBar.setClipToPadding(false);
-        actionBar.addView(actions,new FrameLayout.LayoutParams(dp(304),dp(64),Gravity.CENTER));
+        actionBar.addView(actions,new FrameLayout.LayoutParams(dp(304),actionHeight()+dp(12),Gravity.CENTER));
         actionBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
             int width=Math.max(1,Math.min(dp(304),r-l-dp(32)));
             FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)actions.getLayoutParams();
             if(lp.width!=width){lp.width=width;actions.setLayoutParams(lp);}
         });
-        root.addView(actionBar,new FrameLayout.LayoutParams(-1,dp(84),Gravity.BOTTOM));renderActions();
+        root.addView(actionBar,new FrameLayout.LayoutParams(-1,actionHeight()+dp(32),Gravity.BOTTOM));renderActions();
         if(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE){
             deck.removeView(metadata);
             FrameLayout.LayoutParams dockLp=(FrameLayout.LayoutParams)actions.getLayoutParams();dockLp.gravity=Gravity.CENTER_VERTICAL|Gravity.END;dockLp.setMarginEnd(dp(20));actions.setLayoutParams(dockLp);
@@ -328,6 +328,11 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private int actionHeight(){
+        float scale=getResources().getConfiguration().fontScale;
+        return dp(scale>1.3f?Math.max(52,14*scale*2.5f+4):52);
+    }
+
     private void action(String text, int background, int foreground, Runnable run) {
         int icon=R.drawable.ic_next;
         if(text.contains("回收"))icon=R.drawable.ic_trash;
@@ -340,7 +345,8 @@ public final class MainActivity extends Activity {
         PhotoActionButton button=new PhotoActionButton(this,icon,text,tint,direction,compact);
         button.setOnClickListener(v -> {if(!busy&&!canvas.isTransitioning()&&pendingTrashIds.length==0)run.run();});
         actionButtons.add(button);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);
+        float weight=compact?.7f:(text.equals("取消收藏")||text.contains("回收")||text.equals("选择照片")?1.8f:1f);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,actionHeight(),weight);
         actions.addView(button,lp);updateActionEnabled(button);
     }
 
@@ -369,6 +375,7 @@ public final class MainActivity extends Activity {
     private void renderActions() {
         if (actions == null) return;
         int mode = trashMode ? 2 : favoritesMode ? 1 : 0;
+        ((View)actions.getParent()).setVisibility(mode!=0&&currentPhoto()==null?View.GONE:View.VISIBLE);
         boolean large = trashMode && queuedPhotos().size() > 1000;
         if (actionMode == mode && actionBatchLarge == large) {
             for (PhotoActionButton button : actionButtons) updateActionEnabled(button);
@@ -507,7 +514,7 @@ public final class MainActivity extends Activity {
         boolean captionInDeck=metadata==null||metadata.getParent()==deck;
         int metaHeight=captionInDeck?(metadata==null?dp(32):Math.max(dp(32),metadata.getMeasuredHeight())):0;
         boolean portrait=getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        int insetTop=portrait?dp(64):0,insetBottom=portrait?dp(92):0;
+        int insetTop=portrait?dp(64):0,insetBottom=portrait?actionHeight()+dp(40):0;
         int contentHeight=Math.max(1,deck.getHeight()-insetTop-insetBottom);
         int availableWidth = Math.max(1,deck.getWidth()-dp(32)), availableHeight = Math.max(1,contentHeight-metaHeight-dp(24));
         int width = availableWidth, height = availableHeight;
@@ -668,7 +675,7 @@ public final class MainActivity extends Activity {
         }
         backdropDeferred = false;
         fitCard(canvas, bitmap);
-        if (bitmap != null) image.setImageBitmap(bitmap);
+        if (bitmap != null) {image.setImageBitmap(bitmap);canvas.setVisibility(View.VISIBLE);}
         else {
             image.setVisibility(View.GONE); emptyMessage.setVisibility(View.VISIBLE);
             emptyMessage.setText("无法读取照片");
@@ -773,7 +780,7 @@ public final class MainActivity extends Activity {
                 favoritesMode ? "已收藏 " + favoritePhotos().size() + " 张" : done + " / " + photos.size());
         imageGeneration++;
         if (photo == null) {
-            displayedImage = null; image.setImageDrawable(null); backCard.setVisibility(View.INVISIBLE);
+            displayedImage = null; image.setImageDrawable(null); canvas.setVisibility(View.INVISIBLE);backCard.setVisibility(View.INVISIBLE);
             fitCard(canvas, null);
             image.setVisibility(View.GONE);
             emptyMessage.setVisibility(View.VISIBLE);
