@@ -41,7 +41,7 @@ final class SwipeCard extends RoundedFrame {
     private final Runnable releaseRate = this::releaseMotionRate;
 
     SwipeCard(Context context) {
-        super(context, 16);
+        super(context, 20);
         density = getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         setClickable(true);
@@ -115,8 +115,9 @@ final class SwipeCard extends RoundedFrame {
                 String action = SwipeDecision.direction(x, y);
                 boolean commit = dragged && listener.canSwipe(action) && SwipeDecision.commits(x, y,
                         velocity.getXVelocity(), velocity.getYVelocity(), threshold(), density);
+                float velocityX = velocity.getXVelocity(), velocityY = velocity.getYVelocity();
                 releaseVelocity();
-                if (commit) animateAction(action);
+                if (commit) animateAction(action, velocityX, velocityY);
                 else {
                     if (!dragged && !pickedUp && Math.max(Math.abs(x), Math.abs(y)) < slop) performClick();
                     settle();
@@ -149,11 +150,15 @@ final class SwipeCard extends RoundedFrame {
     }
 
     void animateAction(String direction) {
+        animateAction(direction, 0, 0);
+    }
+
+    private void animateAction(String direction, float velocityX, float velocityY) {
         if (!isEnabled() || transitioning || listener == null || !listener.canSwipe(direction)) return;
         transitioning = true;
         boostMotionRate();
         cancelSprings();
-        if (!thresholdCrossed) performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+        performHapticFeedback("down".equals(direction) ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.GESTURE_END);
         outgoing = direction;
         releaseVelocity();
         badgeDirection = direction;
@@ -162,10 +167,12 @@ final class SwipeCard extends RoundedFrame {
         float x = getTranslationX(), y = getTranslationY();
         boolean horizontal="left".equals(direction)||"right".equals(direction);
         android.view.View parent=getParent() instanceof android.view.View?(android.view.View)getParent():getRootView();
-        float rotation=horizontal?("left".equals(direction)?-6:6):getRotation();
+        boolean recycling="down".equals(direction);
+        float scale=recycling?.82f:getScaleX();
+        float rotation=horizontal?("left".equals(direction)?-6:6):recycling?Math.max(-3.5f,Math.min(3.5f,getRotation()*1.4f)):getRotation();
         double radians=Math.toRadians(rotation);
-        float rotatedWidth=(float)(getWidth()*Math.abs(Math.cos(radians))+getHeight()*Math.abs(Math.sin(radians)));
-        float rotatedHeight=(float)(getHeight()*Math.abs(Math.cos(radians))+getWidth()*Math.abs(Math.sin(radians)));
+        float rotatedWidth=scale*(float)(getWidth()*Math.abs(Math.cos(radians))+getHeight()*Math.abs(Math.sin(radians)));
+        float rotatedHeight=scale*(float)(getHeight()*Math.abs(Math.cos(radians))+getWidth()*Math.abs(Math.sin(radians)));
         float centerX=getLeft()+getWidth()/2f, centerY=getTop()+getHeight()/2f;
         switch (direction) {
             case "left": x = -centerX-rotatedWidth/2-dp(12); break;
@@ -180,9 +187,14 @@ final class SwipeCard extends RoundedFrame {
             return;
         }
         float remaining=horizontal?Math.abs(x-getTranslationX()):Math.abs(y-getTranslationY());
-        long duration=Math.round(Math.max(130,Math.min(210,180*remaining/Math.max(1,horizontal?parent.getWidth():parent.getHeight()))));
-        animate().translationX(x).translationY(y).rotation(rotation).alpha(1)
-                .setDuration(duration).setInterpolator(new PathInterpolator(.2f, .35f, .3f, 1))
+        float axisVelocity=horizontal?velocityX:velocityY;
+        float signedVelocity=axisVelocity*Math.signum(horizontal?x-getTranslationX():y-getTranslationY());
+        float baseline=(horizontal?parent.getWidth():parent.getHeight())*4f;
+        long duration=Math.round(Math.max(145,Math.min(230,1000*remaining/Math.max(baseline,signedVelocity))));
+        // The first Bezier tangent carries release momentum; no position or scale reset at lift-off.
+        float tangent=.22f*Math.max(.35f,Math.min(3,signedVelocity*duration/(1000*Math.max(1,remaining))));
+        animate().translationX(x).translationY(y).rotation(rotation).scaleX(scale).scaleY(scale).alpha(1)
+                .setDuration(duration).setInterpolator(new PathInterpolator(.22f, tangent, .34f, 1))
                 .setListener(new AnimatorListenerAdapter() {
                     private boolean cancelled;
                     @Override public void onAnimationCancel(Animator animation) { cancelled = true; }

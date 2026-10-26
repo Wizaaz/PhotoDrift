@@ -6,4 +6,6 @@
     <color name="secondary_ink">#9EADB5</color>
     <color name="favorite">#9AD7CD</color>
     <color name="recycle">#F0ADB0</color>
+    <color name="on_favorite">#113D36</color>
+    <color name="control_outline">#39464C</color>
 </resources>
