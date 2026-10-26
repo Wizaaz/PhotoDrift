@@ -25,17 +25,20 @@ public final class ViewerTestRunner extends Instrumentation {
     private int checks;
     private boolean swipeSuite;
     private boolean navigationSuite;
+    private boolean handoffSuite;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         swipeSuite = arguments != null && "swipe".equals(arguments.getString("suite"));
         navigationSuite = arguments != null && "navigation".equals(arguments.getString("suite"));
+        handoffSuite = arguments != null && "handoff".equals(arguments.getString("suite"));
         start();
     }
 
     @Override public void onStart() {
         if (swipeSuite) { SwipeCardChecks.run(this); return; }
         if (navigationSuite) { NavigationChecks.run(this); return; }
+        if (handoffSuite) { HandoffChecks.run(this); return; }
         Bundle result = new Bundle();
         int resultCode = Activity.RESULT_CANCELED;
         try {

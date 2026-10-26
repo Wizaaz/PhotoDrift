@@ -65,6 +65,8 @@ javac -version
 
 传入 `-e suite navigation` 可检查一万条记录下的界面更新耗时、连续切图与控件复用。测量方法和限制见 [性能检查](docs/performance-0.3.1.md)。发布用 `assembleRelease` 生成关闭调试的 APK，目前沿用本机现有测试签名以支持覆盖安装；正式上架前需要独立管理签名密钥。
 
+传入 `-e suite handoff` 可执行 10 项换图交接检查，包括延迟数据库写入、实际写入失败、快速重复操作、连续切换与冷图布局；确认已经可见的预览原位成为当前卡片，而非重新绑定并播放第二次入场。
+
 `tools/verify_emulator.py` 使用本任务专用的 `PhotoDrift_API37` 模拟器与合成照片进行交互回归，输出截图、结果和动效录像至被 Git 忽略的 `qa-output/`。脚本需要 Pillow 与 `ANDROID_HOME`，会重置该模拟器中的测试应用数据。
 
 `tools/capture_motion.py` 录制四向慢速拖动，供检查真实照片边缘、父容器裁切、后层预览和操作区遮挡层级。

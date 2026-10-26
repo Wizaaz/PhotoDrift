@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -62,7 +63,7 @@ public final class MainActivity extends Activity {
     private SwipeCard canvas;
     private ImageView image;
     private FrameLayout deck;
-    private RoundedFrame backCard;
+    private SwipeCard backCard;
     private ImageView backImage;
     private View topChromeMask, bottomChromeMask;
     private Bitmap displayedImage;
@@ -90,6 +91,15 @@ public final class MainActivity extends Activity {
     private boolean mediaManagementAllowed;
     private boolean photoAvailable;
     private boolean detailsOpened;
+    private PendingSwipe pendingSwipe;
+
+    private static final class PendingSwipe {
+        final Photo photo;
+        final int status;
+        boolean animationFinished;
+        Boolean saved;
+        PendingSwipe(Photo photo, int status) { this.photo = photo; this.status = status; }
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -238,7 +248,11 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams deckLp = new LinearLayout.LayoutParams(-1, 0, 1);
         deckLp.topMargin = dp(16);
         root.addView(deck, deckLp);
-        backCard = new RoundedFrame(this, 24);
+        backCard = new SwipeCard(this);
+        backCard.setEnabled(false);
+        backCard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        backCard.setOnClickListener(v -> openDetails());
+        backCard.setContentDescription("查看照片");
         backCard.setBackground(shape(SURFACE, 24));
         FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER);
         backCard.setScaleX(.97f); backCard.setScaleY(.97f);
@@ -246,9 +260,6 @@ public final class MainActivity extends Activity {
         backImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         backImage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         backCard.addView(backImage, new FrameLayout.LayoutParams(-1, -1));
-        View backShade = new View(this);
-        backShade.setBackgroundColor(0x33131217);
-        backCard.addView(backShade, new FrameLayout.LayoutParams(-1, -1));
         backCard.setVisibility(View.INVISIBLE);
         deck.addView(backCard, backLp);
         canvas = new SwipeCard(this);
@@ -279,8 +290,9 @@ public final class MainActivity extends Activity {
         emptyMessage = label("", 17, WHITE, false);
         emptyMessage.setGravity(Gravity.CENTER);
         emptyMessage.setPadding(dp(30), dp(30), dp(30), dp(30));
-        canvas.addView(emptyMessage, new FrameLayout.LayoutParams(-1, -1));
-        canvas.setListener(new SwipeCard.Listener() {
+        emptyMessage.setElevation(dp(12));
+        deck.addView(emptyMessage, new FrameLayout.LayoutParams(-1, -1));
+        SwipeCard.Listener gestures = new SwipeCard.Listener() {
             @Override public boolean canSwipe(String direction) {
                 if (!favoritesMode && !trashMode && "right".equals(direction) && !previousAvailable) return false;
                 if (trashMode && "down".equals(direction)) return false;
@@ -310,8 +322,10 @@ public final class MainActivity extends Activity {
                 }
             }
             @Override public void onDrag(String direction, float progress) { updateBackdrop(direction, progress); }
+            @Override public void onCommit(String direction) { prepareSwipe(direction); }
             @Override public void onSwipe(String direction) { swipe(direction); }
-        });
+        };
+        canvas.setListener(gestures); backCard.setListener(gestures);
 
         detail = label("", 13, MUTED, false);
         detail.setElevation(dp(32));
@@ -570,15 +584,15 @@ public final class MainActivity extends Activity {
     }
 
     private void updateBackdrop(String direction, float progress) {
+        if (backdropDeferred) return;
         float previousProgress = dragProgress;
         dragProgress = progress;
         dragDirection = direction;
-        if (backdropDeferred && progress == 0 && !canvas.isDragging()) return;
-        if (progress > 0 || canvas.isDragging()) backdropDeferred = false;
         Photo target = "right".equals(direction) ? previousPreview : nextPreview;
         Bitmap bitmap = target == null ? null : thumbnails.get(target.id);
         if (bitmap == null) { backCard.setVisibility(View.INVISIBLE); return; }
         backImage.setImageBitmap(bitmap);
+        backImage.setVisibility(View.VISIBLE);
         fitCard(backCard, bitmap);
         backCard.setVisibility(View.VISIBLE);
         float amount = Math.max(0, Math.min(1, progress));
@@ -611,7 +625,7 @@ public final class MainActivity extends Activity {
             thumbnail(target);
             prefetching.remove(target.id);
             runOnUiThread(() -> {
-                if (!isDestroyed() && imageGeneration == generation && !canvas.isTransitioning() && !backdropDeferred)
+                if (!isDestroyed() && imageGeneration == generation && !backdropDeferred)
                     updateBackdrop(dragDirection, dragProgress);
             });
         });
@@ -619,20 +633,60 @@ public final class MainActivity extends Activity {
 
     private void displayPhoto(Bitmap bitmap, boolean entering, int generation) {
         displayedImage = bitmap;
+        if (entering && bitmap != null) {
+            // Keep the already-rendered incoming surface, rather than binding it to the outgoing card.
+            backdropDeferred = true;
+            if (!(backImage.getDrawable() instanceof BitmapDrawable)
+                    || ((BitmapDrawable) backImage.getDrawable()).getBitmap() != bitmap) backImage.setImageBitmap(bitmap);
+            backImage.setVisibility(View.VISIBLE);
+            fitCard(backCard, bitmap);
+            backCard.animate().cancel();
+            backCard.setVisibility(View.VISIBLE); backCard.setAlpha(1);
+            backCard.setScaleX(1); backCard.setScaleY(1); backCard.setTranslationX(0); backCard.setTranslationY(0);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) backCard.getLayoutParams();
+            if (backCard.isLaidOut() && backCard.getWidth() == lp.width && backCard.getHeight() == lp.height) {
+                promotePreview();
+            } else {
+                backCard.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        deck.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if (!isDestroyed() && imageGeneration == generation) promotePreview();
+                        return true;
+                    }
+                });
+            }
+            return;
+        }
+        backdropDeferred = false;
         fitCard(canvas, bitmap);
         if (bitmap != null) image.setImageBitmap(bitmap);
         else {
             image.setVisibility(View.GONE); emptyMessage.setVisibility(View.VISIBLE);
             emptyMessage.setText("无法读取照片");
         }
-        backdropDeferred = entering;
-        canvas.reveal();
-        if (entering) deck.postDelayed(() -> {
-            if (!isDestroyed() && imageGeneration == generation && backdropDeferred && !canvas.isDragging() && !canvas.isTransitioning()) {
-                backdropDeferred = false; updateBackdrop("left", 0);
-            }
-        }, 360);
-        else updateBackdrop("left", 0);
+        canvas.revealInPlace();
+        updateBackdrop("left", 0);
+    }
+
+    private void promotePreview() {
+        SwipeCard retired = canvas;
+        ImageView retiredImage = image;
+        retired.setVisibility(View.INVISIBLE);
+        canvas = backCard; image = backImage;
+        backCard = retired; backImage = retiredImage;
+        canvas.revealInPlace(); canvas.bringToFront();
+        canvas.setEnabled(true);
+        canvas.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        backCard.revealInPlace();
+        backCard.setEnabled(false);
+        backCard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        backImage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        Photo photo = currentPhoto();
+        if (photo != null) image.setContentDescription(photo.name + "，" + photo.album);
+        image.setVisibility(View.VISIBLE);
+        backdropDeferred = false; dragProgress = 0; dragDirection = "left";
+        updateBackdrop("left", 0);
     }
 
     private Photo currentPhoto() {
@@ -729,7 +783,8 @@ public final class MainActivity extends Activity {
                     photos.isEmpty() ? "没有可访问的照片" : done == photos.size() ? "本轮已整理完成" : "已到最后一张");
             detail.setText("");
             if (!favoritesMode && !trashMode) getPreferences(MODE_PRIVATE).edit().putLong("current_photo", -1).apply();
-            canvas.reveal();
+            backdropDeferred = false;
+            canvas.revealInPlace();
             return;
         }
         emptyMessage.setVisibility(View.GONE);
@@ -754,6 +809,11 @@ public final class MainActivity extends Activity {
     }
 
     private void swipe(String direction) {
+        if (pendingSwipe != null) {
+            pendingSwipe.animationFinished = true;
+            finishPreparedSwipe();
+            return;
+        }
         if (busy) return;
         if (trashMode) {
             if ("up".equals(direction)) updateCurrent(2);
@@ -843,18 +903,57 @@ public final class MainActivity extends Activity {
                 if (isDestroyed()) return;
                 busy = false;
                 if (!saved) { Toast.makeText(this, "保存失败，请重试", Toast.LENGTH_SHORT).show(); render(); return; }
-                photo.status = savedStatus;
-                invalidatePhotoSummary();
-                if (trashMode) {
-                    if (trashIndex >= queuedPhotos().size()) trashIndex = 0;
-                } else if (favoritesMode) {
-                    if (favoriteIndex >= favoritePhotos().size()) favoriteIndex = 0;
-                } else {
-                    current = nextReview(current);
-                }
-                render();
+                applySavedStatus(photo, savedStatus);
             });
         });
+    }
+
+    private void prepareSwipe(String direction) {
+        prefetch("right".equals(direction) ? previousPreview : nextPreview, imageGeneration);
+        Photo photo = currentPhoto();
+        if (busy || photo == null) return;
+        int status;
+        if ("down".equals(direction) && !trashMode && !mediaManagementAllowed) status = SwipeDecision.queueStatus(photo.status);
+        else if ("up".equals(direction) && !favoritesMode) status = 2;
+        else if ("left".equals(direction) && !favoritesMode && !trashMode) status = photo.status == 2 ? 2 : 1;
+        else return;
+        PendingSwipe decision = new PendingSwipe(photo, status);
+        pendingSwipe = decision; busy = true;
+        worker.execute(() -> {
+            boolean saved = true;
+            try { database.setStatus(decision.photo.id, decision.status); }
+            catch (Exception error) { saved = false; }
+            final boolean success = saved;
+            runOnUiThread(() -> {
+                if (isDestroyed() || pendingSwipe != decision) return;
+                decision.saved = success;
+                finishPreparedSwipe();
+            });
+        });
+    }
+
+    private void finishPreparedSwipe() {
+        PendingSwipe decision = pendingSwipe;
+        if (decision == null || !decision.animationFinished || decision.saved == null) return;
+        pendingSwipe = null; busy = false;
+        if (!decision.saved) {
+            canvas.revealInPlace();
+            Toast.makeText(this, "保存失败，请重试", Toast.LENGTH_SHORT).show();
+            render();
+            return;
+        }
+        applySavedStatus(decision.photo, decision.status);
+    }
+
+    private void applySavedStatus(Photo photo, int status) {
+        photo.status = status;
+        invalidatePhotoSummary();
+        if (trashMode) {
+            if (trashIndex >= queuedPhotos().size()) trashIndex = 0;
+        } else if (favoritesMode) {
+            if (favoriteIndex >= favoritePhotos().size()) favoriteIndex = 0;
+        } else current = nextReview(current);
+        render();
     }
 
     private void requestTrash() {

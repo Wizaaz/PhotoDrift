@@ -30,6 +30,7 @@ final class SwipeCard extends RoundedFrame {
         int color(String direction);
         int icon(String direction);
         void onDrag(String direction, float progress);
+        default void onCommit(String direction) { }
         void onSwipe(String direction);
     }
 
@@ -78,6 +79,7 @@ final class SwipeCard extends RoundedFrame {
     private float threshold() { return Math.max(dp(64), Math.min(dp(110), getWidth() * .24f)); }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if (!isEnabled()) return false;
         if (listener == null || transitioning) return true;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -186,7 +188,7 @@ final class SwipeCard extends RoundedFrame {
     }
 
     void animateAction(String direction) {
-        if (transitioning || listener == null || !listener.canSwipe(direction)) return;
+        if (!isEnabled() || transitioning || listener == null || !listener.canSwipe(direction)) return;
         transitioning = true;
         cancelSprings();
         if (!thresholdCrossed) performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
@@ -194,6 +196,7 @@ final class SwipeCard extends RoundedFrame {
         releaseVelocity();
         showBadge(direction, 1);
         listener.onDrag(direction, 1);
+        listener.onCommit(direction);
         float x = getTranslationX(), y = getTranslationY();
         float distance = Math.max(getRootView().getHeight(), getRootView().getWidth()) * 1.2f;
         switch (direction) {
@@ -232,6 +235,15 @@ final class SwipeCard extends RoundedFrame {
         setTranslationX("left".equals(outgoing) ? dp(16) : "right".equals(outgoing) ? -dp(16) : 0);
         setTranslationY("up".equals(outgoing) ? dp(16) : "down".equals(outgoing) ? -dp(16) : 0);
         springHome();
+    }
+
+    void revealInPlace() {
+        animate().setListener(null).cancel();
+        badge.animate().cancel();
+        cancelSprings(); releaseVelocity();
+        tracking = false; dragged = false; pickedUp = false; thresholdCrossed = false; transitioning = false;
+        badge.setAlpha(0); badgeDirection = null;
+        reset();
     }
 
     private void settle() {

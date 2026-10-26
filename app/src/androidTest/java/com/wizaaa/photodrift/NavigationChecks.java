@@ -69,12 +69,13 @@ final class NavigationChecks {
             boolean controlsReused = actions.getChildAt(0) == original;
             for (int i = 0; i < 3; i++) {
                 int before = currentField.getInt(target);
-                test.runOnMainSync(() -> card.animateAction("left"));
+                SwipeCard activeCard = (SwipeCard) field("canvas").get(target);
+                test.runOnMainSync(() -> activeCard.animateAction("left"));
                 long deadline = SystemClock.uptimeMillis()+8000;
                 boolean[] done = {false};
                 while (!done[0] && SystemClock.uptimeMillis()<deadline) {
                     test.runOnMainSync(() -> {
-                        try { done[0] = !busyField.getBoolean(target) && !card.isTransitioning() && currentField.getInt(target)!=before; }
+                        try { done[0] = !busyField.getBoolean(target) && !((SwipeCard)field("canvas").get(target)).isTransitioning() && currentField.getInt(target)!=before; }
                         catch (Exception error) { throw new RuntimeException(error); }
                     });
                     SystemClock.sleep(16);
