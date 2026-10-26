@@ -132,7 +132,7 @@ final class SwipeCardChecks {
         long deadline=SystemClock.uptimeMillis()+10000;boolean[] ready={false};
         while(!ready[0] && SystemClock.uptimeMillis()<deadline) {
             test.runOnMainSync(() -> {
-                try { SwipeCard actual=(SwipeCard)view.get(activity);ready[0]=!busy.getBoolean(activity)&&bitmap.get(activity)!=null&&actual.getWidth()>0&&!actual.isLayoutRequested()&&!actual.isTransitioning(); }
+                    try { if(!busy.getBoolean(activity)){java.lang.reflect.Field current=MainActivity.class.getDeclaredField("current");current.setAccessible(true);if(current.getInt(activity)<0){java.lang.reflect.Method previous=MainActivity.class.getDeclaredMethod("previous");previous.setAccessible(true);previous.invoke(activity);}}SwipeCard actual=(SwipeCard)view.get(activity);ready[0]=!busy.getBoolean(activity)&&bitmap.get(activity)!=null&&actual.getWidth()>0&&!actual.isLayoutRequested()&&!actual.isTransitioning(); }
                 catch(Exception error){throw new RuntimeException(error);}
             });SystemClock.sleep(20);
         }

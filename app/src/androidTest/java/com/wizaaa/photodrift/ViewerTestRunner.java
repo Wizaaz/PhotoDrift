@@ -32,6 +32,9 @@ public final class ViewerTestRunner extends Instrumentation {
     private boolean feedbackSuite;
     private boolean layoutSuite;
     private boolean favoriteSuite;
+    private boolean stageSuite;
+    private boolean reviewSuite;
+    private boolean reviewNavigationSuite;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -44,6 +47,9 @@ public final class ViewerTestRunner extends Instrumentation {
         feedbackSuite = arguments != null && "feedback".equals(arguments.getString("suite"));
         layoutSuite = arguments != null && "layout".equals(arguments.getString("suite"));
         favoriteSuite = arguments != null && "favorites".equals(arguments.getString("suite"));
+        stageSuite = arguments != null && "stage".equals(arguments.getString("suite"));
+        reviewSuite = arguments != null && "review".equals(arguments.getString("suite"));
+        reviewNavigationSuite = arguments != null && "review_navigation".equals(arguments.getString("suite"));
         start();
     }
 
@@ -56,6 +62,9 @@ public final class ViewerTestRunner extends Instrumentation {
         if (feedbackSuite) { DockChecks.run(this); return; }
         if (layoutSuite) { ActionLayoutChecks.run(this); return; }
         if (favoriteSuite) { FavoriteChecks.run(this); return; }
+        if (stageSuite) { StageChecks.run(this); return; }
+        if (reviewSuite) { ReviewQueueChecks.run(this); return; }
+        if (reviewNavigationSuite) { ReviewNavigationChecks.run(this); return; }
         Bundle result = new Bundle();
         int resultCode = Activity.RESULT_CANCELED;
         try {

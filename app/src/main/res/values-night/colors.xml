@@ -6,6 +6,4 @@
     <color name="secondary_ink">#C6C6C6</color>
     <color name="favorite">#9CDED0</color>
     <color name="recycle">#F1AFB7</color>
-    <color name="floating_edge">#2CFFFFFF</color>
-    <color name="floating_surface">#000000</color>
 </resources>

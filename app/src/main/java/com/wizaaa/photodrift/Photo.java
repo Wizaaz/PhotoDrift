@@ -11,6 +11,7 @@ final class Photo {
     final long takenAt;
     double order;
     int status;
+    boolean pending = true;
 
     Photo(long id, String name, String album, long takenAt) {
         this.id = id;

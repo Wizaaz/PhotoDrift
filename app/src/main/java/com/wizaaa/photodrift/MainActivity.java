@@ -43,6 +43,7 @@ public final class MainActivity extends Activity {
     private static final int PERMISSION_REQUEST = 11;
     private static final int TRASH_REQUEST = 12;
     private static final int OVERVIEW_REQUEST = 13;
+    private static final int PICK_REQUEST = 14;
     private int BG, SURFACE, WHITE, MUTED, MINT, CORAL;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -92,6 +93,7 @@ public final class MainActivity extends Activity {
     private boolean detailsOpened;
     private PendingSwipe pendingSwipe;
     private long pendingOverviewId = -1;
+    private ArrayList<String> pendingSelectionUris = new ArrayList<>();
 
     private static final class PendingSwipe {
         final Photo photo;
@@ -118,6 +120,8 @@ public final class MainActivity extends Activity {
             trashIndex = state.getInt("trashIndex");
             returningFromSettings = state.getBoolean("returningFromSettings");
             pendingOverviewId = state.getLong("pendingOverviewId",-1);
+            ArrayList<String> selection=state.getStringArrayList("pendingSelectionUris");
+            if(selection!=null)pendingSelectionUris=selection;
         }
         BG=getColor(R.color.canvas); SURFACE=getColor(R.color.control_surface);
         WHITE=getColor(R.color.ink); MUTED=getColor(R.color.secondary_ink);
@@ -135,7 +139,8 @@ public final class MainActivity extends Activity {
             else if (favoritesMode) toggleFavorites();
             else finish();
         });
-        if (hasAccess()) scan(); else showPermission();
+        if(!pendingSelectionUris.isEmpty())resolveSelectedPhotos();
+        else if (hasAccess()) scan(); else showPermission();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -146,6 +151,7 @@ public final class MainActivity extends Activity {
         out.putInt("trashIndex", trashIndex);
         out.putBoolean("returningFromSettings", returningFromSettings);
         out.putLong("pendingOverviewId",pendingOverviewId);
+        out.putStringArrayList("pendingSelectionUris",pendingSelectionUris);
         super.onSaveInstanceState(out);
     }
 
@@ -211,10 +217,10 @@ public final class MainActivity extends Activity {
         header.addView(counter,progressLp);
         overviewButton=iconButton(R.drawable.ic_grid,"总览",MINT,Color.TRANSPARENT,48);
         overviewButton.setId(R.id.open_overview);overviewButton.setOnClickListener(v->openOverview());
-        header.addView(overviewButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
         overviewButton.setVisibility(View.GONE);
         LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER);tools.setBackground(new FloatingSurface(this,24));
         header.addView(tools,new LinearLayout.LayoutParams(dp(144),dp(48)));
+        tools.addView(overviewButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
         favoritesButton=iconButton(R.drawable.ic_favorite,"收藏夹",MINT,Color.TRANSPARENT,48);
         favoritesButton.setOnClickListener(v -> {if(!canvas.isTransitioning())toggleFavorites();});
         tools.addView(favoritesButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -228,7 +234,7 @@ public final class MainActivity extends Activity {
         trashControl.addView(trashCount,countLp);
         ImageButton more=iconButton(R.drawable.ic_more,"更多",MUTED,Color.TRANSPARENT,48);more.setOnClickListener(v -> showMenu(more));
         tools.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        deck=new FrameLayout(this);deck.setClipChildren(true);deck.setClipToPadding(true);
+        deck=new PhotoStage(this);((PhotoStage)deck).setForegroundCard(()->canvas);deck.setClipChildren(true);deck.setClipToPadding(true);
         root.addView(deck,0,new FrameLayout.LayoutParams(-1,-1));
         backCard=new SwipeCard(this);backCard.setEnabled(false);backCard.setTranslationZ(0);
         backCard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -256,7 +262,7 @@ public final class MainActivity extends Activity {
                 if (!favoritesMode && !trashMode && "down".equals(direction) && !previousAvailable) return false;
                 if (trashMode && "right".equals(direction)) return false;
                 return !busy && pendingTrashIds.length == 0 && (photoAvailable
-                        || (!favoritesMode && !trashMode && !photos.isEmpty() && "down".equals(direction)));
+                        || (!favoritesMode && !trashMode && currentPhoto()==null && !photos.isEmpty() && "down".equals(direction)));
             }
             @Override public String caption(String direction) {
                 if (trashMode) return "left".equals(direction) ? "收藏" : "right".equals(direction) ? "待回收" : "up".equals(direction) ? "下一张" : "上一张";
@@ -336,8 +342,10 @@ public final class MainActivity extends Activity {
         if (busy || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
         PhotoMenu.show(this, anchor, MediaStore.canManageMedia(this), action -> {
             if (action == 4) AppearanceDialog.show(this);
+            else if(action==5){if(hasAccess())DateRangeDialog.show(this,(start,end)->scan(new ReviewSelection(start,end)));else requestAccess();}
             else if (action == 3) requestMediaAccess();
-            else if (action == 2 || !hasAccess()) requestAccess();
+            else if (action == 2) choosePhotos();
+            else if (!hasAccess()) requestAccess();
             else scan();
         });
     }
@@ -439,7 +447,34 @@ public final class MainActivity extends Activity {
         action("选择照片", MINT, BG, this::requestAccess);
     }
 
-    private void scan() {
+    private void choosePhotos(){
+        if(!hasAccess()){requestAccess();return;}
+        try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).putExtra(Intent.EXTRA_LOCAL_ONLY,true),PICK_REQUEST);}
+        catch(Exception error){Toast.makeText(this,"无法打开系统选图",Toast.LENGTH_SHORT).show();}
+    }
+
+    private void resolveSelectedPhotos(){
+        busy=true;ArrayList<String> uris=new ArrayList<>(pendingSelectionUris);
+        worker.execute(()->{
+            java.util.Set<Long> ids=new java.util.HashSet<>();
+            for(String value:uris)try{
+                Uri uri=Uri.parse(value);Uri media=MediaStore.AUTHORITY.equals(uri.getAuthority())?uri:MediaStore.getMediaUri(this,uri);
+                if(media==null)continue;
+                try(Cursor cursor=getContentResolver().query(media,new String[]{MediaStore.Images.Media._ID,MediaStore.Images.Media.MIME_TYPE},null,null,null)){
+                    if(cursor!=null&&cursor.moveToFirst()&&cursor.getString(1)!=null&&cursor.getString(1).startsWith("image/"))ids.add(cursor.getLong(0));
+                }
+            }catch(Exception ignored){/* Unsupported/cloud providers are not silently copied into the library. */}
+            runOnUiThread(()->{if(isDestroyed())return;pendingSelectionUris.clear();busy=false;
+                if(ids.isEmpty())Toast.makeText(this,"未找到可读取的本机照片",Toast.LENGTH_SHORT).show();
+                else scan(new ReviewSelection(ids));
+            });
+        });
+    }
+
+    private void scan() { scan(null); }
+
+    private void scan(ReviewSelection selection) {
         if (busy || pendingTrashIds.length != 0 || canvas.isTransitioning()) return;
         busy = true;
         emptyMessage.setVisibility(View.VISIBLE);
@@ -447,6 +482,7 @@ public final class MainActivity extends Activity {
         worker.execute(() -> {
             List<Photo> found = new ArrayList<>();
             String error = null;
+            int added=0;
             String[] columns = {MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
                     MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.DATE_TAKEN,
                     MediaStore.Images.Media.DATE_ADDED};
@@ -460,10 +496,16 @@ public final class MainActivity extends Activity {
                     }
                 }
                 database.merge(found);
+                if(selection!=null){
+                    java.util.List<Long> chosen=new ArrayList<>();for(Photo photo:found)if(selection.includes(photo))chosen.add(photo.id);
+                    java.util.Set<Long> accepted=database.enqueue(chosen);added=accepted.size();
+                    for(Photo photo:found)if(accepted.contains(photo.id))photo.pending=true;
+                }
             } catch (Exception e) {
                 error = "读取相册失败，请检查照片权限后刷新。";
             }
             String finalError = error;
+            int selectedCount=added;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 busy = false;
@@ -477,11 +519,13 @@ public final class MainActivity extends Activity {
                 invalidatePhotoSummary();
                 long savedId = getPreferences(MODE_PRIVATE).getLong("current_photo", previousId);
                 current = indexOf(savedId);
-                if (current < 0 || photos.get(current).status == 3 || SwipeDecision.queued(photos.get(current).status)) current = nextPending(-1);
+                if (current < 0 || !photos.get(current).pending || photos.get(current).status == 3 || SwipeDecision.queued(photos.get(current).status)) current = nextPending(-1);
+                if(selection!=null&&selectedCount>0){favoritesMode=false;trashMode=false;current=nextPending(-1);}
                 favoriteIndex = Math.min(favoriteIndex, Math.max(0, favoritePhotos().size() - 1));
                 trashIndex = Math.min(trashIndex, Math.max(0, queuedPhotos().size() - 1));
                 applyOverviewSelection();
                 renderActions(); render();
+                if(selection!=null)Toast.makeText(this,selectedCount>0?"已加入 "+selectedCount+" 张":"没有可加入的照片",Toast.LENGTH_SHORT).show();
             });
         });
     }
@@ -493,17 +537,16 @@ public final class MainActivity extends Activity {
 
     private int nextPending(int after) {
         if (photos.isEmpty()) return -1;
-        for (int step = 1; step <= photos.size(); step++) {
+        for (int step = 1; step <= photos.size()-(after>=0?1:0); step++) {
             int i = (after + step) % photos.size();
-            if (photos.get(i).status == 0) return i;
+            Photo photo=photos.get(i);
+            if (photo.pending&&photo.status!=3&&!SwipeDecision.queued(photo.status)) return i;
         }
         return -1;
     }
 
     private int nextReview(int after) {
-        for (int i = after + 1; i < photos.size(); i++)
-            if (photos.get(i).status != 3 && !SwipeDecision.queued(photos.get(i).status)) return i;
-        return -1;
+        return nextPending(after);
     }
 
     private void preparePreviews() {
@@ -692,6 +735,7 @@ public final class MainActivity extends Activity {
             emptyMessage.setText("无法读取照片");
         }
         canvas.revealInPlace();
+        photoAvailable=bitmap!=null;
         updateBackdrop("up", 0);
     }
 
@@ -715,6 +759,7 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams promoted=(FrameLayout.LayoutParams)canvas.getLayoutParams();
         positionMetadata(promoted.width,promoted.topMargin+promoted.height+dp(12));
         backdropDeferred = false; dragProgress = 0; dragDirection = "up";
+        photoAvailable=displayedImage!=null;
         updateActionFeedback("",0);
         updateBackdrop("up", 0);
     }
@@ -764,7 +809,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openDetails() {
-        if (busy || detailsOpened || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
+        if (busy || !photoAvailable || detailsOpened || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
         Photo photo = currentPhoto();
         if (photo == null) return;
         detailsOpened = true;
@@ -774,10 +819,13 @@ public final class MainActivity extends Activity {
 
     private void render() {
         overviewButton.setVisibility(favoritesMode||trashMode?View.VISIBLE:View.GONE);
+        View tools=(View)overviewButton.getParent();
+        int toolWidth=dp(favoritesMode||trashMode?192:144);
+        if(tools.getLayoutParams().width!=toolWidth){tools.getLayoutParams().width=toolWidth;tools.requestLayout();}
         preparePreviews();
         renderActions();
         Photo photo = currentPhoto();
-        photoAvailable = photo != null;
+        photoAvailable = false;
         int done = summary().reviewed;
         favoritesButton.setContentDescription(favoritesMode ? "返回整理" : "收藏夹");
         favoritesButton.setTooltipText(favoritesMode ? "返回整理" : "收藏夹");
@@ -814,13 +862,16 @@ public final class MainActivity extends Activity {
         boolean entering = canvas.isTransitioning();
         Bitmap cached = thumbnails.get(photo.id);
         if (cached != null) displayPhoto(cached, entering, generation);
-        else images.execute(() -> {
+        else {
+            if(!entering){displayedImage=null;image.setImageDrawable(null);canvas.setVisibility(View.INVISIBLE);}
+            images.execute(() -> {
             Bitmap result = thumbnail(photo);
             runOnUiThread(() -> {
                 if (isDestroyed() || generation != imageGeneration) return;
                 displayPhoto(result, entering, generation);
             });
-        });
+            });
+        }
         prefetch(nextPreview, generation);
         prefetch(previousPreview, generation);
     }
@@ -992,6 +1043,7 @@ public final class MainActivity extends Activity {
 
     private void applySavedStatus(Photo photo, int status) {
         photo.status = status;
+        photo.pending = status == 0;
         invalidatePhotoSummary();
         if (trashMode) {
             if (trashIndex >= queuedPhotos().size()) trashIndex = 0;
@@ -1040,6 +1092,21 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if(request==PICK_REQUEST){
+            if(result==RESULT_OK&&data!=null){
+                pendingSelectionUris.clear();
+                android.content.ClipData items=data.getClipData();
+                int count=items==null?(data.getData()==null?0:1):items.getItemCount();
+                for(int i=0;i<count;i++){
+                    Uri uri=items==null?data.getData():items.getItemAt(i).getUri();
+                    if(uri==null)continue;
+                    try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
+                    pendingSelectionUris.add(uri.toString());
+                }
+                if(!pendingSelectionUris.isEmpty())resolveSelectedPhotos();
+            }
+            return;
+        }
         if (request == OVERVIEW_REQUEST) {
             if (result == RESULT_OK && data != null) {
                 boolean selectedTrash=data.getBooleanExtra("trash",false);
@@ -1073,7 +1140,7 @@ public final class MainActivity extends Activity {
                 if (!saved || photos.isEmpty()) { canvas.reveal(); scan(); return; }
                 for (long id : ids) {
                     int index = indexOf(id);
-                    if (index >= 0) photos.get(index).status = 3;
+                    if (index >= 0) {photos.get(index).status = 3;photos.get(index).pending=false;}
                 }
                 invalidatePhotoSummary();
                 if (trashMode) {

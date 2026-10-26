@@ -1,0 +1,133 @@
+package com.wizaaa.photodrift;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.Context;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.util.LruCache;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.HashSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** Real blank-space input on extreme aspect ratios; grouped tools and rendered theme materials. */
+final class StageChecks {
+    private final Instrumentation test;
+    private MainActivity activity;
+    private final List<Uri> fixtures=new ArrayList<>();
+    private int checks;
+    private StageChecks(Instrumentation test){this.test=test;}
+    static void run(Instrumentation test){new StageChecks(test).run();}
+
+    private void run(){
+        Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;
+        try{
+            palette();
+            long wide=create("wide",2000,240,0xFF257F6C),tall=create("tall",240,2000,0xFF8554B4),last=create("next",600,900,0xFFD49748);
+            activity=(MainActivity)test.startActivitySync(new Intent(test.getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            await(()->!bool("busy")&&((List<?>)get("photos")).size()>=3,"library loaded");
+            test.runOnMainSync(()->{try{
+                @SuppressWarnings("unchecked") List<Photo> photos=(List<Photo>)get("photos");List<Photo> selected=new ArrayList<>();
+                for(long id:new long[]{wide,tall,last})for(Photo photo:photos)if(photo.id==id)selected.add(photo);
+                if(selected.size()!=3)throw new IllegalStateException("fixtures were not scanned");photos.clear();photos.addAll(selected);
+                field("current").setInt(activity,0);field("favoritesMode").setBoolean(activity,false);field("trashMode").setBoolean(activity,false);render();
+            }catch(Exception error){throw new RuntimeException(error);}});ready(wide);
+            Instrumentation.ActivityMonitor details=test.addMonitor(PhotoViewerActivity.class.getName(),null,false);
+            float[] point=blank(true);tap(point[0],point[1]);
+            require(details.getHits()==0&&current().id==wide,"tapping blank space does not open details");
+            drag(point[0],point[1],0,-dp(180));ready(tall);
+            require(current().id==tall,"blank below an ultra-wide photo goes to next");
+            point=blank(false);drag(point[0],point[1],0,dp(180));ready(wide);
+            require(current().id==wide,"blank beside an ultra-tall photo goes to previous");
+            int before=current().status;point=blank(true);
+            drag(point[0],point[1],dp(160),0);ready(wide);
+            require(current().status==before,"horizontal blank-space drag never recycles");
+            drag(point[0],point[1],-dp(160),0);ready(wide);
+            require(current().status==before,"horizontal blank-space drag never favorites");
+            long start=SystemClock.uptimeMillis();pointer(start,MotionEvent.ACTION_DOWN,point[0],point[1]);
+            pointer(start,MotionEvent.ACTION_MOVE,point[0]+dp(8),point[1]-dp(140));SystemClock.sleep(80);
+            pointer(start,MotionEvent.ACTION_MOVE,point[0],point[1]);SystemClock.sleep(40);
+            SwipeCard card=(SwipeCard)get("canvas");float[] pose={0};test.runOnMainSync(()->pose[0]=Math.abs(card.getTranslationX())+Math.abs(card.getTranslationY()));
+            require(pose[0]<1,"blank-space drag follows back to center without jumping");
+            pointer(start,MotionEvent.ACTION_UP,point[0],point[1]);ready(wide);
+            require(current().id==wide&&details.getHits()==0,"out-and-back neither advances nor opens details");
+            point=blank(false);drag(point[0],point[1],0,dp(180));ready(wide);
+            require(current().id==wide,"first-photo boundary still rebounds from blank space");
+            point=blank(true);drag(point[0],point[1],0,-dp(180));ready(tall);
+            point=blank(true);drag(point[0],point[1],0,-dp(180));ready(last);
+            require(current().id==last,"consecutive blank gestures follow the promoted foreground card");
+            Rect photo=bounds((View)get("canvas"));tap(photo.centerX(),photo.centerY());
+            Activity viewer=test.waitForMonitorWithTimeout(details,5000);
+            require(viewer!=null,"photo tap still opens details");test.removeMonitor(details);
+            test.runOnMainSync(viewer::finish);ready(last);
+            test.runOnMainSync(()->{try{field("favoritesMode").setBoolean(activity,true);((List<Photo>)get("photos")).get(0).status=2;render();}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(400);
+            View overview=(View)get("overviewButton"),favorite=(View)get("favoritesButton");ViewGroup tools=(ViewGroup)overview.getParent();
+            require(tools==favorite.getParent()&&tools.getBackground() instanceof FloatingSurface,"overview shares the same capsule and parent as other tools");
+            Rect group=bounds(tools);
+            for(int i=0;i<tools.getChildCount();i++){View child=tools.getChildAt(i);if(child.getVisibility()==View.VISIBLE)require(group.contains(bounds(child))&&child.getWidth()>=dp(48),"all four tools stay inside the capsule with full touch targets");}
+            Instrumentation.ActivityMonitor overviewMonitor=test.addMonitor(OverviewActivity.class.getName(),null,false);
+            Rect button=bounds(overview);tap(button.centerX(),button.centerY());Activity opened=test.waitForMonitorWithTimeout(overviewMonitor,5000);
+            require(opened!=null,"overview button keeps its click behavior instead of starting a stage gesture");test.removeMonitor(overviewMonitor);test.runOnMainSync(opened::finish);
+            result.putString("stream",checks+" stage/material checks passed; extreme aspect ratios; real blank gestures; grouped tools; six theme fills\n");code=Activity.RESULT_OK;
+        }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
+        finally{
+            if(activity!=null){try{PhotoDatabase db=(PhotoDatabase)get("database");((ExecutorService)get("worker")).submit(()->{for(Uri uri:fixtures)db.getWritableDatabase().delete("photos","media_id=?",new String[]{uri.getLastPathSegment()});}).get(5,TimeUnit.SECONDS);}catch(Exception ignored){}test.runOnMainSync(activity::finish);}
+            for(Uri uri:fixtures)test.getTargetContext().getContentResolver().delete(uri,null,null);
+        }
+        test.finish(code,result);
+    }
+
+    private void palette(){
+        Context base=test.getTargetContext();int oldMode=AppAppearance.preferences(base).getInt("mode",0),oldAccent=AppAppearance.preferences(base).getInt("accent",0);HashSet<Integer> fills=new HashSet<>();
+        try{for(int mode=1;mode<=2;mode++)for(int accent=0;accent<3;accent++){
+            AppAppearance.save(base,mode,accent);Context context=AppAppearance.wrap(base);Bitmap bitmap=Bitmap.createBitmap(160,80,Bitmap.Config.ARGB_8888);
+            FloatingSurface surface=new FloatingSurface(context,24);surface.setBounds(0,0,160,80);surface.draw(new Canvas(bitmap));int color=bitmap.getPixel(80,40);
+            int max=Math.max(Color.red(color),Math.max(Color.green(color),Color.blue(color))),min=Math.min(Color.red(color),Math.min(Color.green(color),Color.blue(color)));
+            require(max-min>=30&&bitmap.getPixel(60,40)==bitmap.getPixel(100,40)&&fills.add(color),"each theme paints a distinct solid colored capsule");
+            require(contrast(color,AppAppearance.accent(context))>=4.5&&contrast(color,context.getColor(R.color.recycle))>=4.5,"theme labels and recycle retain 4.5:1 contrast");bitmap.recycle();
+        }}finally{AppAppearance.save(base,oldMode,oldAccent);}
+    }
+    private static double contrast(int a,int b){double x=Color.luminance(a),y=Color.luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+    private long create(String label,int width,int height,int color)throws Exception{
+        ContentValues values=new ContentValues();values.put(MediaStore.Images.Media.DISPLAY_NAME,"photodrift-stage-"+label+".jpg");values.put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg");values.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/PhotoDrift-QA");
+        Uri uri=test.getTargetContext().getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);fixtures.add(uri);Bitmap bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);bitmap.eraseColor(color);
+        try(OutputStream out=test.getTargetContext().getContentResolver().openOutputStream(uri)){bitmap.compress(Bitmap.CompressFormat.JPEG,90,out);}bitmap.recycle();return android.content.ContentUris.parseId(uri);
+    }
+    private float[] blank(boolean below)throws Exception{
+        Rect stage=bounds((View)get("deck")),card=bounds((View)get("canvas")),metadata=bounds((View)get("metadata")),footer=bounds((View)((View)get("actions")).getParent());
+        int bottom=Math.max(card.bottom,metadata.bottom);
+        if(below&&footer.top-bottom>dp(16))return new float[]{stage.centerX(),(bottom+footer.top)/2f};
+        return new float[]{stage.left+dp(4),stage.centerY()};
+    }
+    private Rect bounds(View view){Rect rect=new Rect();test.runOnMainSync(()->view.getGlobalVisibleRect(rect));return rect;}
+    private void drag(float x,float y,float dx,float dy){long start=SystemClock.uptimeMillis();pointer(start,MotionEvent.ACTION_DOWN,x,y);for(int i=1;i<=12;i++){SystemClock.sleep(20);pointer(start,MotionEvent.ACTION_MOVE,x+dx*i/12,y+dy*i/12);}pointer(start,MotionEvent.ACTION_UP,x+dx,y+dy);SystemClock.sleep(450);}
+    private void tap(float x,float y){long start=SystemClock.uptimeMillis();pointer(start,MotionEvent.ACTION_DOWN,x,y);SystemClock.sleep(30);pointer(start,MotionEvent.ACTION_UP,x,y);SystemClock.sleep(400);}
+    private void pointer(long start,int action,float x,float y){MotionEvent event=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,x,y,0);test.sendPointerSync(event);event.recycle();}
+    private void ready(long id)throws Exception{await(()->{SwipeCard card=(SwipeCard)get("canvas");return !bool("busy")&&current()!=null&&current().id==id&&get("displayedImage")!=null&&((LruCache<?,?>)get("thumbnails")).snapshot().get(id)==get("displayedImage")&&!card.isTransitioning()&&!card.isLayoutRequested();},"photo ready: "+id);SystemClock.sleep(350);}
+    private int dp(float value){return Math.round(value*test.getTargetContext().getResources().getDisplayMetrics().density);}
+    private Object get(String name)throws Exception{return field(name).get(activity);}
+    private boolean bool(String name)throws Exception{return field(name).getBoolean(activity);}
+    private static Field field(String name)throws Exception{Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f;}
+    private Photo current()throws Exception{Method method=MainActivity.class.getDeclaredMethod("currentPhoto");method.setAccessible(true);return(Photo)method.invoke(activity);}
+    private void render()throws Exception{for(String name:new String[]{"invalidatePhotoSummary","render"}){Method method=MainActivity.class.getDeclaredMethod(name);method.setAccessible(true);method.invoke(activity);}}
+    private interface Condition{boolean ready()throws Exception;}
+    private void await(Condition condition,String message)throws Exception{long end=SystemClock.uptimeMillis()+12000;while(SystemClock.uptimeMillis()<end){boolean[] ready={false};Throwable[] error={null};test.runOnMainSync(()->{try{ready[0]=condition.ready();}catch(Throwable e){error[0]=e;}});if(error[0]!=null)throw new RuntimeException(error[0]);if(ready[0])return;SystemClock.sleep(30);}throw new AssertionError(message);}
+    private void require(boolean condition,String message){if(!condition)throw new AssertionError(message);checks++;}
+}

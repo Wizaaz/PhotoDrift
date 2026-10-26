@@ -19,17 +19,17 @@ final class PhotoMenu {
         float density = context.getResources().getDisplayMetrics().density;
         java.util.function.IntUnaryOperator dp = value -> Math.round(value * density);
         RoundedFrame surface = new RoundedFrame(context, 20);
-        surface.setBackground(shape(context.getColor(R.color.raised_surface), dp.applyAsInt(20)));
+        surface.setBackground(shape(AppAppearance.surface(context), dp.applyAsInt(20)));
         LinearLayout rows = new LinearLayout(context);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setPadding(dp.applyAsInt(8), dp.applyAsInt(8), dp.applyAsInt(8), dp.applyAsInt(8));
-        surface.addView(rows);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(context);scroll.addView(rows);surface.addView(scroll);
         PopupWindow window = new PopupWindow(surface, dp.applyAsInt(232), -2, true);
-        window.setBackgroundDrawable(shape(context.getColor(R.color.raised_surface), dp.applyAsInt(20)));
+        window.setBackgroundDrawable(shape(AppAppearance.surface(context), dp.applyAsInt(20)));
         window.setElevation(dp.applyAsInt(12));
         window.setOutsideTouchable(true);
         if (ValueAnimator.areAnimatorsEnabled()) window.setAnimationStyle(R.style.PhotoMenuMotion);
-        String[] labels = {"刷新相册", "选择照片", "免确认回收", "外观"};
+        String[] labels = {"刷新相册", "选择照片", "免确认回收", "外观", "按时间整理"};
         for (int index = 0; index < labels.length; index++) {
             int action = index + 1;
             LinearLayout row = new LinearLayout(context);
@@ -48,6 +48,7 @@ final class PhotoMenu {
             row.setOnClickListener(view -> { window.dismiss(); selected.accept(action); });
             rows.addView(row, new LinearLayout.LayoutParams(-1, dp.applyAsInt(48)));
         }
+        window.setHeight(Math.min(dp.applyAsInt(256),window.getMaxAvailableHeight(anchor,dp.applyAsInt(8))));
         window.showAsDropDown(anchor, 0, dp.applyAsInt(8), Gravity.END);
     }
 

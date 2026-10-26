@@ -58,7 +58,7 @@ def adaptations():
         qa.tap_text("外观")
         qa.screenshot("feature-appearance-font-200")
         text = {n.get("text") for n in qa.ui().iter("node")}
-        qa.check({"外观", "跟随系统", "浅色", "深色", "强调色", "蓝色", "薄荷", "紫色", "完成"}.issubset(text), "appearance labels remain visible at 200% font size")
+        qa.check({"外观", "跟随系统", "浅色", "深色", "主题色", "蓝色", "薄荷", "紫色", "完成"}.issubset(text), "appearance labels remain visible at 200% font size")
         qa.adb("shell", "input", "keyevent", "4")
         qa.adb("shell", "settings", "put", "system", "font_scale", "1.0")
         qa.launch()

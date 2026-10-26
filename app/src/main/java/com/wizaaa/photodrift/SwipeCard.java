@@ -58,13 +58,22 @@ final class SwipeCard extends RoundedFrame {
     boolean isDragging() { return tracking && (dragged || pickedUp); }
     private float threshold() { return Math.max(dp(64), Math.min(dp(110), getWidth() * .24f)); }
 
-    @Override public boolean onTouchEvent(MotionEvent event) {
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // Shared handleTouch calls performClick only for a photo tap.
+    @Override public boolean onTouchEvent(MotionEvent event) { return handleTouch(event,false); }
+
+    boolean onStageTouchEvent(MotionEvent event) { return handleTouch(event,true); }
+
+    private boolean allowed(String direction, boolean fromStage) {
+        return (!fromStage||"up".equals(direction)||"down".equals(direction))&&listener.canSwipe(direction);
+    }
+
+    private boolean handleTouch(MotionEvent event, boolean fromStage) {
         if (!isEnabled()) return false;
         if (listener == null || transitioning) return true;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                boolean left=listener.canSwipe("left"), right=listener.canSwipe("right");
-                boolean up=listener.canSwipe("up"), down=listener.canSwipe("down");
+                boolean left=allowed("left",fromStage), right=allowed("right",fromStage);
+                boolean up=allowed("up",fromStage), down=allowed("down",fromStage);
                 if(!left&&!right&&!up&&!down){tracking=false;return true;}
                 leftGain=left?1:.16f;rightGain=right?1:.16f;upGain=up?1:.16f;downGain=down?1:.16f;
                 boostMotionRate();
@@ -90,7 +99,7 @@ final class SwipeCard extends RoundedFrame {
                 dragged = true;
                 dx += originX; dy += originY;
                 String direction = SwipeDecision.direction(dx, dy);
-                boolean allowed = listener.canSwipe(direction);
+                boolean allowed = allowed(direction,fromStage);
                 // Each axis follows the finger independently, including across diagonals and the center.
                 setTranslationX(dx * resistance(dx, true));
                 setTranslationY(dy * resistance(dy, false));
@@ -116,13 +125,13 @@ final class SwipeCard extends RoundedFrame {
                 velocity.computeCurrentVelocity(1000);
                 float x = originX + event.getRawX() - downX, y = originY + event.getRawY() - downY;
                 String action = SwipeDecision.direction(x, y);
-                boolean commit = dragged && listener.canSwipe(action) && SwipeDecision.commits(x, y,
+                boolean commit = dragged && allowed(action,fromStage) && SwipeDecision.commits(x, y,
                         velocity.getXVelocity(), velocity.getYVelocity(), threshold(), density);
                 float velocityX = velocity.getXVelocity(), velocityY = velocity.getYVelocity();
                 releaseVelocity();
                 if (commit) animateAction(action, velocityX, velocityY);
                 else {
-                    if (!dragged && !pickedUp && Math.max(Math.abs(x), Math.abs(y)) < slop) performClick();
+                    if (!fromStage && !dragged && !pickedUp && Math.max(Math.abs(x), Math.abs(y)) < slop) performClick();
                     settle();
                 }
                 return true;

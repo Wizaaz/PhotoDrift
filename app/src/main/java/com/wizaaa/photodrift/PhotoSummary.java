@@ -12,7 +12,7 @@ final class PhotoSummary {
     PhotoSummary(List<Photo> photos) {
         int count = 0;
         for (Photo photo : photos) {
-            if (photo.status != 0) count++;
+            if (!photo.pending) count++;
             if (photo.status == 2) favorites.add(photo);
             if (SwipeDecision.queued(photo.status)) queued.add(photo);
         }

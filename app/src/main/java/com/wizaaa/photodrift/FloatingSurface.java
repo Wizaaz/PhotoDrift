@@ -10,7 +10,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 
-/** A solid black or white tool surface with a quiet outline. */
+/** A solid theme-colored tool surface with a quiet matching outline. */
 final class FloatingSurface extends Drawable {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF body=new RectF();
@@ -18,7 +18,7 @@ final class FloatingSurface extends Drawable {
     private final int surface,edge;
     FloatingSurface(Context context,float radiusDp){
         density=context.getResources().getDisplayMetrics().density;radius=radiusDp*density;
-        surface=context.getColor(R.color.floating_surface);edge=context.getColor(R.color.floating_edge);
+        surface=AppAppearance.surface(context);edge=AppAppearance.edge(context);
     }
     @Override protected void onBoundsChange(Rect bounds){
         body.set(bounds.left+density*.5f,bounds.top+density*.5f,bounds.right-density*.5f,bounds.bottom-density*.5f);

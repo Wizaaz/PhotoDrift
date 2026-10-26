@@ -37,6 +37,7 @@ final class FavoriteChecks {
             database=(PhotoDatabase)get("database"); worker=(ExecutorService)get("worker");
             @SuppressWarnings("unchecked") List<Photo> photos=(List<Photo>)get("photos");
             require(photos.size()>=5,"requires shell-seeded photos");
+            test.runOnMainSync(()->{for(Photo photo:photos)photo.pending=true;});
             fixture=photos.get(0); originalStatus=fixture.status;
             originalFavorite=PhotoFavorites.isFavorite(activity.getContentResolver(),fixture.uri()); captured=true;
             try(Cursor cursor=activity.getContentResolver().query(fixture.uri(),new String[]{MediaStore.MediaColumns.OWNER_PACKAGE_NAME},null,null,null)) {

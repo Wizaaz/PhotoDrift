@@ -41,6 +41,7 @@ final class NavigationChecks {
                     for (int i = count; i < 10000; i++) {
                         Photo photo = new Photo(1000000L+i, "synthetic-entry-"+i, "PhotoDrift-QA", 1);
                         photo.status = i%3 == 0 ? 2 : i%3 == 1 ? 4 : 0;
+                        photo.pending = photo.status == 0;
                         photos.add(photo);
                     }
                     try {
