@@ -19,7 +19,8 @@ final class ActionLayoutChecks {
         try{
             activity=test.startActivitySync(new Intent(test.getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             Activity target=activity;boolean[] ready={false};long end=SystemClock.uptimeMillis()+12000;
-            while(!ready[0]&&SystemClock.uptimeMillis()<end){test.runOnMainSync(()->{try{ready[0]=!field("busy").getBoolean(target)&&field("displayedImage").get(target)!=null;}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(40);}
+            while(!ready[0]&&SystemClock.uptimeMillis()<end){test.runOnMainSync(()->{try{if(!field("busy").getBoolean(target)&&field("current").getInt(target)<0&&!((List<?>)field("photos").get(target)).isEmpty()){Method previous=MainActivity.class.getDeclaredMethod("previous");previous.setAccessible(true);previous.invoke(target);}
+                ready[0]=!field("busy").getBoolean(target)&&field("displayedImage").get(target)!=null;}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(40);}
             if(!ready[0])throw new AssertionError("photo not ready");
             @SuppressWarnings("unchecked") List<Photo> photos=(List<Photo>)field("photos").get(target);
             int originalCount=photos.size();if(originalCount<2)throw new AssertionError("requires test photos");
@@ -50,7 +51,7 @@ final class ActionLayoutChecks {
             }catch(Exception e){throw new RuntimeException(e);}});test.waitForIdleSync();
             if(((View)field("canvas").get(target)).getVisibility()==View.VISIBLE)throw new AssertionError("empty photo card is visible");checks++;
             if(((View)((View)field("actions").get(target)).getParent()).getVisibility()!=View.GONE)throw new AssertionError("empty favorites retain disabled toolbar");checks++;
-            test.runOnMainSync(()->{try{field("favoritesMode").setBoolean(target,false);field("current").setInt(target,-1);render(target);((SwipeCard)field("canvas").get(target)).animateAction("right");}catch(Exception e){throw new RuntimeException(e);}});
+            test.runOnMainSync(()->{try{field("favoritesMode").setBoolean(target,false);field("current").setInt(target,-1);render(target);((SwipeCard)field("canvas").get(target)).animateAction("down");}catch(Exception e){throw new RuntimeException(e);}});
             ready[0]=false;end=SystemClock.uptimeMillis()+12000;
             while(!ready[0]&&SystemClock.uptimeMillis()<end){test.runOnMainSync(()->{try{SwipeCard card=(SwipeCard)field("canvas").get(target);ready[0]=card.getVisibility()==View.VISIBLE&&!card.isTransitioning()&&field("displayedImage").get(target)!=null;}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(40);}
             if(!ready[0])throw new AssertionError("previous photo did not return after empty state");checks++;

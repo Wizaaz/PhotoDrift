@@ -5,4 +5,6 @@
     <item name="review_progress" type="id" />
     <item name="photo_date" type="id" />
     <item name="photo_album" type="id" />
+    <item name="overview_grid" type="id" />
+    <item name="open_overview" type="id" />
 </resources>

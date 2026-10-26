@@ -45,7 +45,14 @@ def check(condition, label):
 
 
 def ui():
-    adb("shell", "uiautomator", "dump", "/sdcard/photodrift-window.xml")
+    for attempt in range(3):
+        try:
+            adb("shell", "uiautomator", "dump", "/sdcard/photodrift-window.xml")
+            break
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 137 or attempt == 2:
+                raise
+            time.sleep(.5)
     return ET.fromstring(adb("shell", "cat", "/sdcard/photodrift-window.xml"))
 
 
@@ -153,20 +160,20 @@ def main():
     check("一次授权" not in visible and "一次，只看一张" not in visible and "上滑跳过" not in visible,
           "review contains no authorization banner, slogan, or gesture tutorial")
     initial = statuses()
-    swipe("down", small=True)
+    swipe("right", small=True)
     check(statuses() == initial, "short drag springs back without changing a photo")
-    swipe("left")
-    check(count(1) == 1 and count(2) == 0, "left swipe browses next without favoriting")
-    swipe("right")
-    check(photo_name() == first, "right swipe returns to the previous photograph")
     swipe("up")
-    check(count(2) == 1, "up swipe favorites exactly one photo")
-    swipe("right")
-    swipe("left")
-    check(count(2) == 1, "left/right browsing preserves an existing favorite")
+    check(count(1) == 1 and count(2) == 0, "up swipe browses next without favoriting")
     swipe("down")
-    check(queued() == 1 and count(3) == 0, "down swipe without special permission queues without deleting")
-    check(any(n.get("package") == APP and n.get("content-desc", "").startswith("待回收 1") for n in ui().iter("node")), "down swipe stays in app without an OS permission dialog")
+    check(photo_name() == first, "down swipe returns to the previous photograph")
+    swipe("left")
+    check(count(2) == 1, "left swipe favorites exactly one photo")
+    swipe("down")
+    swipe("up")
+    check(count(2) == 1, "up/down browsing preserves an existing favorite")
+    swipe("right")
+    check(queued() == 1 and count(3) == 0, "right swipe without special permission queues without deleting")
+    check(any(n.get("package") == APP and n.get("content-desc", "").startswith("待回收 1") for n in ui().iter("node")), "right swipe stays in app without an OS permission dialog")
     launch()
     check(queued() == 1, "pending trash survives force-stop and relaunch")
     tap_text("待回收 ", prefix=True)
@@ -174,9 +181,9 @@ def main():
     tap_text("撤回这张")
     check(queued() == 0, "explicit undo in pending trash restores the photo")
     tap_text("返回整理")
-    swipe("down")
-    swipe("down")
-    check(queued() == 2, "continuous down swipes queue distinct photos")
+    swipe("right")
+    swipe("right")
+    check(queued() == 2, "continuous right swipes queue distinct photos")
     tap_text("待回收 ", prefix=True)
     tap_text("全部回收")
     screenshot("03-single-batch-confirmation")
@@ -198,16 +205,16 @@ def main():
     wait_for(lambda: queued() == 0 and count(3) == 2, "authorized batch did not finish")
     check(True, "authorized batch completes without a per-photo confirmation")
     tap_text("返回整理")
-    swipe("down")
+    swipe("right")
     wait_for(lambda: count(3) == 3, "authorized direct trash did not finish")
-    check(queued() == 0, "authorized down swipe trashes immediately without queue or popup")
+    check(queued() == 0, "authorized right swipe trashes immediately without queue or popup")
     screenshot("04-no-confirmation-mode")
     adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
     before_cancel = statuses()
-    swipe("down", small=True)
+    swipe("right", small=True)
     check(statuses() == before_cancel, "disabled system animations still cancel a short drag without processing")
     before = count(2)
-    swipe("up")
+    swipe("left")
     check(count(2) == before+1, "disabled system animations still commit exactly once")
     adb("shell", "settings", "put", "global", "animator_duration_scale", "1")
     before_details = statuses()
@@ -233,7 +240,7 @@ def main():
     bounds = photo_bounds()
     recorder = subprocess.Popen([str(ADB), "-s", SERIAL, "shell", "screenrecord", "--time-limit", "10", "/sdcard/photodrift-motion.mp4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(.5)
-    for direction in ("left", "right", "up", "right", "down"):
+    for direction in ("up", "down", "left", "down", "right"):
         swipe(direction, bounds)
     recorder.wait(timeout=15)
     adb("pull", "/sdcard/photodrift-motion.mp4", str(OUT / "motion.mp4"))

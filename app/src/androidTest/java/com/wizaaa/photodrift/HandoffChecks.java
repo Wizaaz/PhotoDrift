@@ -47,14 +47,14 @@ final class HandoffChecks {
                 catch(InterruptedException error) { Thread.currentThread().interrupt(); }
             });
             if(!blocked.await(3,TimeUnit.SECONDS)) throw new AssertionError("worker gate did not start");
-            test.runOnMainSync(() -> old.animateAction("left"));
-            await(() -> old.getTranslationX()<=-(((View)old.getParent()).getWidth()+old.getWidth())/2f,"outgoing left the viewport");
+            test.runOnMainSync(() -> old.animateAction("up"));
+            await(() -> old.getTranslationY()<=-old.getTop()-old.getHeight(),"outgoing moved above the viewport");
             SystemClock.sleep(100);
             float[] before=pose(preview); Bitmap bitmap=bitmap((ImageView)get("backImage"));
             require(bitmap!=null && preview.getVisibility()==View.VISIBLE && preview.getAlpha()>.99f,
                     "next photo remains visible while storage is delayed");
             require(outgoing.status==previousStatus,"in-memory status waits for confirmed storage");
-            test.runOnMainSync(() -> old.animateAction("up"));
+            test.runOnMainSync(() -> old.animateAction("left"));
             release.countDown();
             await(() -> !bool("busy") && !((SwipeCard)get("canvas")).isTransitioning(),"handoff completed");
             View promoted=(View)get("canvas");
@@ -68,13 +68,13 @@ final class HandoffChecks {
             failingDatabase=(PhotoDatabase)get("database");
             worker.submit(() -> failingDatabase.getWritableDatabase().execSQL("PRAGMA query_only=ON")).get(3,TimeUnit.SECONDS);
             SwipeCard failedCard=(SwipeCard)get("canvas");
-            test.runOnMainSync(() -> failedCard.animateAction("left"));
+            test.runOnMainSync(() -> failedCard.animateAction("up"));
             await(() -> !bool("busy") && !((SwipeCard)get("canvas")).isTransitioning(),"failed save restored photo");
             require(current()==beforeFailure && beforeFailure.status==beforeFailureStatus && get("canvas")==failedCard,
                     "a failed save restores the same photo without advancing");
             worker.submit(() -> failingDatabase.getWritableDatabase().execSQL("PRAGMA query_only=OFF")).get(3,TimeUnit.SECONDS);
             failingDatabase=null;
-            for(String direction:new String[]{"up","right","left"}) {
+            for(String direction:new String[]{"left","down","up"}) {
                 await(() -> !bool("busy") && get("nextPreview")!=null,"next preview prepared");
                 SystemClock.sleep(450);
                 SwipeCard from=(SwipeCard)get("canvas"); View next=(View)get("backCard");
@@ -88,7 +88,7 @@ final class HandoffChecks {
                     ((android.util.LruCache<?,?>)get("thumbnails")).evictAll();
                     ((ImageView)get("backImage")).setImageDrawable(null);
                     coldTarget.setVisibility(View.INVISIBLE);
-                    coldFrom.animateAction("left");
+                    coldFrom.animateAction("up");
                 } catch(Exception error) { throw new RuntimeException(error); }
             });
             await(() -> get("canvas")!=coldFrom && !bool("busy"),"uncached incoming photo");

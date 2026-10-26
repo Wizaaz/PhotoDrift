@@ -25,7 +25,7 @@ final class PhotoActionButton extends LinearLayout {
     private float lastProgress=-1;
     final String direction;
 
-    PhotoActionButton(Context context){this(context,R.drawable.ic_next,"下一张",context.getColor(R.color.ink),"left",true);}
+    PhotoActionButton(Context context){this(context,R.drawable.ic_next,"下一张",context.getColor(R.color.ink),"up",true);}
 
     PhotoActionButton(Context context,int drawable,String caption,int tint,String direction,boolean compact){
         super(context);this.tint=tint;this.direction=direction;this.compact=compact;
@@ -43,7 +43,7 @@ final class PhotoActionButton extends LinearLayout {
         }
         else setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),null,mask));
         icon=new ImageView(context);icon.setImageResource(drawable);icon.setImageTintList(ColorStateList.valueOf(content));
-        int iconSize=dp(compact&&("up".equals(direction)||"down".equals(direction))?26:24);
+        int iconSize=dp(compact&&("left".equals(direction)||"right".equals(direction))?26:24);
         icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(icon,new LayoutParams(iconSize,iconSize));
         String text=caption.equals("返回整理")?"返回":caption.equals("撤回这张")?"撤回":caption;
         if(caption.matches("回收\\d+张"))text=caption.substring(0,caption.length()-1);
@@ -61,7 +61,8 @@ final class PhotoActionButton extends LinearLayout {
         if(!isEnabled())progress=0;
         progress=Math.max(0,Math.min(1,progress));if(Math.abs(progress-lastProgress)<.002f)return;lastProgress=progress;
         // The touch target and halo stay inside the padded row. Only the glyph moves.
-        icon.setTranslationY(-dp(2)*progress);
+        icon.setTranslationX(("left".equals(direction)?-1:"right".equals(direction)?1:0)*dp(2)*progress);
+        icon.setTranslationY(("up".equals(direction)?-1:"down".equals(direction)?1:0)*dp(2)*progress);
         float scale=1+progress*.06f;
         if(springX.isRunning())springX.animateToFinalPosition(scale);else icon.setScaleX(scale);
         if(springY.isRunning())springY.animateToFinalPosition(scale);else icon.setScaleY(scale);

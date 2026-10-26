@@ -41,10 +41,10 @@ final class DockChecks {
             try(FileOutputStream out=new FileOutputStream(new File(folder,"photo-crosses-footer.png"))){captured[0].compress(Bitmap.CompressFormat.PNG,100,out);}captured[0].recycle();
             if(Math.abs(Color.green(pixel[0])-214)>12||Math.abs(Color.red(pixel[0])-24)>12)throw new AssertionError("photo clipped at footer: "+Integer.toHexString(pixel[0]));checks++;
             long start=SystemClock.uptimeMillis();
-            test.runOnMainSync(()->{MotionEvent down=MotionEvent.obtain(start,start,MotionEvent.ACTION_DOWN,200,300,0);card.onTouchEvent(down);down.recycle();MotionEvent move=MotionEvent.obtain(start,start+100,MotionEvent.ACTION_MOVE,200,620,0);card.onTouchEvent(move);move.recycle();});
+            test.runOnMainSync(()->{MotionEvent down=MotionEvent.obtain(start,start,MotionEvent.ACTION_DOWN,200,300,0);card.onTouchEvent(down);down.recycle();MotionEvent move=MotionEvent.obtain(start,start+100,MotionEvent.ACTION_MOVE,520,300,0);card.onTouchEvent(move);move.recycle();});
             View preview=(View)field("backCard").get(target);
-            if(preview.getVisibility()==View.VISIBLE&&preview.getAlpha()>.05f)throw new AssertionError("vertical drag reveals an unrelated photo strip");checks++;
-            test.runOnMainSync(()->{MotionEvent cancel=MotionEvent.obtain(start,start+150,MotionEvent.ACTION_CANCEL,200,620,0);card.onTouchEvent(cancel);cancel.recycle();});SystemClock.sleep(600);
+            if(preview.getVisibility()==View.VISIBLE&&preview.getAlpha()>.05f)throw new AssertionError("horizontal decision reveals an unrelated photo strip");checks++;
+            test.runOnMainSync(()->{MotionEvent cancel=MotionEvent.obtain(start,start+150,MotionEvent.ACTION_CANCEL,520,300,0);card.onTouchEvent(cancel);cancel.recycle();});SystemClock.sleep(600);
             test.runOnMainSync(()->{for(int i=0;i<dock.getChildCount();i++)dock.getChildAt(i).setEnabled(true);dock.feedback("down",1);});SystemClock.sleep(500);
             float[] before={0},immediate={0},moving={0};
             Field center=ActionDock.class.getDeclaredField("center");center.setAccessible(true);
@@ -54,7 +54,7 @@ final class DockChecks {
             if(moving[0]-before[0]<4)throw new AssertionError("selection did not spring toward the new action");checks++;
             SystemClock.sleep(450);test.runOnMainSync(()->{captured[0]=Bitmap.createBitmap(dock.getWidth(),dock.getHeight(),Bitmap.Config.ARGB_8888);dock.draw(new Canvas(captured[0]));});
             try(FileOutputStream out=new FileOutputStream(new File(folder,"shared-dock.png"))){captured[0].compress(Bitmap.CompressFormat.PNG,100,out);}captured[0].recycle();
-            result.putString("stream",checks+" dock checks passed; photo remains visible beyond stage bottom; vertical drag stays single-photo; selection is continuous and spring-driven\n");code=Activity.RESULT_OK;
+            result.putString("stream",checks+" dock checks passed; photo remains visible beyond stage bottom; horizontal decision stays single-photo; selection is continuous and spring-driven\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally{if(activity!=null){Activity target=activity;test.runOnMainSync(target::finish);}}
         test.finish(code,result);

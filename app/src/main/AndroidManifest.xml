@@ -10,6 +10,7 @@
         android:label="拾光整理"
         android:theme="@style/AppTheme">
         <activity android:name=".PhotoViewerActivity" android:exported="false" android:theme="@style/PhotoViewerTheme" />
+        <activity android:name=".OverviewActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

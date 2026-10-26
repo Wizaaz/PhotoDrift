@@ -70,7 +70,7 @@ final class NavigationChecks {
             for (int i = 0; i < 3; i++) {
                 int before = currentField.getInt(target);
                 SwipeCard activeCard = (SwipeCard) field("canvas").get(target);
-                test.runOnMainSync(() -> activeCard.animateAction("left"));
+                test.runOnMainSync(() -> activeCard.animateAction("up"));
                 long deadline = SystemClock.uptimeMillis()+8000;
                 boolean[] done = {false};
                 while (!done[0] && SystemClock.uptimeMillis()<deadline) {

@@ -161,7 +161,7 @@ final class SwipeCard extends RoundedFrame {
         transitioning = true;
         boostMotionRate();
         cancelSprings();
-        performHapticFeedback("down".equals(direction) ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.GESTURE_END);
+        performHapticFeedback("right".equals(direction) ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.GESTURE_END);
         outgoing = direction;
         releaseVelocity();
         badgeDirection = direction;
@@ -172,8 +172,8 @@ final class SwipeCard extends RoundedFrame {
         android.graphics.RectF viewport=listener.viewport();
         if(viewport==null)viewport=new android.graphics.RectF(0,0,parent.getWidth(),parent.getHeight());
         android.graphics.PointF destination=listener.destination(direction);
-        boolean recycling="down".equals(direction);
-        float scale=destination!=null?Math.min(.10f,dp(22)/(float)Math.max(1,Math.max(getWidth(),getHeight()))):recycling?.82f:getScaleX();
+        boolean recycling="right".equals(direction);
+        float scale=destination!=null?Math.min(.10f,dp(22)/(float)Math.max(1,Math.max(getWidth(),getHeight()))):recycling?.82f:horizontal?.90f:getScaleX();
         float rotation=destination!=null?0:horizontal?("left".equals(direction)?-3:3):getRotation();
         double radians=Math.toRadians(rotation);
         float rotatedWidth=scale*(float)(getWidth()*Math.abs(Math.cos(radians))+getHeight()*Math.abs(Math.sin(radians)));

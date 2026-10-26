@@ -29,7 +29,7 @@ final class PhotoMenu {
         window.setElevation(dp.applyAsInt(12));
         window.setOutsideTouchable(true);
         if (ValueAnimator.areAnimatorsEnabled()) window.setAnimationStyle(R.style.PhotoMenuMotion);
-        String[] labels = {"刷新相册", "选择照片", "免确认回收"};
+        String[] labels = {"刷新相册", "选择照片", "免确认回收", "外观"};
         for (int index = 0; index < labels.length; index++) {
             int action = index + 1;
             LinearLayout row = new LinearLayout(context);
@@ -42,7 +42,7 @@ final class PhotoMenu {
             if (action == 3) {
                 CheckBox check = new CheckBox(context);
                 check.setChecked(mediaAccess); check.setClickable(false); check.setFocusable(false);
-                check.setButtonTintList(ColorStateList.valueOf(context.getColor(R.color.favorite)));
+                check.setButtonTintList(ColorStateList.valueOf(AppAppearance.accent(context)));
                 row.addView(check, new LinearLayout.LayoutParams(dp.applyAsInt(40), dp.applyAsInt(48)));
             }
             row.setOnClickListener(view -> { window.dismiss(); selected.accept(action); });
