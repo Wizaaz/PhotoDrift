@@ -6,7 +6,10 @@ import android.graphics.Color;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.LinearGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -66,12 +69,18 @@ final class PhotoActionButton extends LinearLayout {
             float amount=progress*.10f;int target=primary?Color.WHITE:tint;
             fill.setColor(Color.rgb(Math.round(Color.red(base)*(1-amount)+Color.red(target)*amount),Math.round(Color.green(base)*(1-amount)+Color.green(target)*amount),Math.round(Color.blue(base)*(1-amount)+Color.blue(target)*amount)));
         }
-        setTranslationY(-dp(3)*progress);setScaleX(1+progress*.025f);setScaleY(getScaleX());
+        // The touch target and halo stay inside the padded row. Only the glyph moves.
+        icon.setTranslationY(-dp(2)*progress);
+        float scale=1+progress*.06f;
+        if(springX.isRunning())springX.animateToFinalPosition(scale);else icon.setScaleX(scale);
+        if(springY.isRunning())springY.animateToFinalPosition(scale);else icon.setScaleY(scale);
     }
 
     void confirm(){
         if(!android.animation.ValueAnimator.areAnimatorsEnabled()||icon.getVisibility()!=VISIBLE)return;
-        springX.cancel();springY.cancel();icon.setScaleX(.78f);icon.setScaleY(.78f);
+        float target=1+Math.max(0,lastProgress)*.06f;
+        springX.cancel();springY.cancel();springX.getSpring().setFinalPosition(target);springY.getSpring().setFinalPosition(target);
+        icon.setScaleX(.78f*target);icon.setScaleY(.78f*target);
         springX.setStartVelocity(2.6f).start();springY.setStartVelocity(2.6f).start();
     }
 
@@ -89,13 +98,25 @@ final class PhotoActionButton extends LinearLayout {
         final int color;final boolean mask;
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF ring=new RectF();
+        LinearGradient surface;
         float progress;
         ActionHalo(int color,boolean mask){this.color=color;this.mask=mask;}
+        private float radius(){return Math.max(0,Math.min(dp(24),Math.min(getBounds().width(),getBounds().height())/2f-dp(3)));}
+        @Override protected void onBoundsChange(Rect bounds){
+            if(!mask){float y=bounds.exactCenterY(),r=radius();if(r>0)surface=new LinearGradient(0,y-r,0,y+r,
+                    (color&0xFFFFFF)|0x1C000000,(color&0xFFFFFF)|0x0A000000,Shader.TileMode.CLAMP);}
+        }
         @Override public void draw(Canvas canvas){
-            float x=getBounds().exactCenterX(),y=getBounds().exactCenterY(),radius=dp(24);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(color);paint.setAlpha(mask?255:Math.round(progress*20));
+            float x=getBounds().exactCenterX(),y=getBounds().exactCenterY(),radius=radius();
+            paint.setStyle(Paint.Style.FILL);paint.setColor(color);paint.setShader(mask?null:surface);paint.setAlpha(mask?255:Math.round(progress*255));
             canvas.drawCircle(x,y,radius,paint);
-            if(!mask&&progress>0){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density*1.5f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setAlpha(Math.round(progress*230));ring.set(x-radius,y-radius,x+radius,y+radius);canvas.drawArc(ring,-90,360*progress,false,paint);}
+            paint.setShader(null);
+            if(!mask&&progress>0){
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density*1.5f);paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setAlpha(Math.round(progress*26));canvas.drawCircle(x,y,radius,paint);
+                paint.setAlpha(Math.round(progress*230));ring.set(x-radius,y-radius,x+radius,y+radius);
+                if(progress>=.999f)canvas.drawCircle(x,y,radius,paint);else canvas.drawArc(ring,-90,360*progress,false,paint);
+            }
         }
         @Override public void setAlpha(int alpha) { }
         @Override public void setColorFilter(android.graphics.ColorFilter filter) { }
