@@ -2,4 +2,7 @@
     <item name="photo_zoom" type="id" />
     <item name="viewer_back" type="id" />
     <item name="open_gallery" type="id" />
+    <item name="review_progress" type="id" />
+    <item name="photo_date" type="id" />
+    <item name="photo_album" type="id" />
 </resources>

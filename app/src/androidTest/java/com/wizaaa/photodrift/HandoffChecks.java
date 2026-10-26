@@ -48,7 +48,8 @@ final class HandoffChecks {
             });
             if(!blocked.await(3,TimeUnit.SECONDS)) throw new AssertionError("worker gate did not start");
             test.runOnMainSync(() -> old.animateAction("left"));
-            await(() -> old.getAlpha()<=.16f,"outgoing animation finished");
+            await(() -> old.getTranslationX()<=-(((View)old.getParent()).getWidth()+old.getWidth())/2f,"outgoing left the viewport");
+            SystemClock.sleep(100);
             float[] before=pose(preview); Bitmap bitmap=bitmap((ImageView)get("backImage"));
             require(bitmap!=null && preview.getVisibility()==View.VISIBLE && preview.getAlpha()>.99f,
                     "next photo remains visible while storage is delayed");

@@ -42,12 +42,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final int PERMISSION_REQUEST = 11;
     private static final int TRASH_REQUEST = 12;
-    private static final int BG = ThemeTokens.BACKGROUND;
-    private static final int SURFACE = ThemeTokens.SURFACE;
-    private static final int WHITE = ThemeTokens.TEXT;
-    private static final int MUTED = ThemeTokens.MUTED;
-    private static final int MINT = ThemeTokens.ACCENT;
-    private static final int CORAL = ThemeTokens.RECYCLE;
+    private int BG, SURFACE, WHITE, MUTED, MINT, CORAL;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService images = Executors.newFixedThreadPool(2);
@@ -56,8 +51,8 @@ public final class MainActivity extends Activity {
     private final List<Photo> photos = new ArrayList<>();
     private PhotoSummary photoSummary;
     private PhotoDatabase database;
-    private LinearLayout root, actions;
-    private final List<ImageButton> actionButtons = new ArrayList<>();
+    private LinearLayout root, actions, metadata;
+    private final List<PhotoActionButton> actionButtons = new ArrayList<>();
     private int actionMode = -1;
     private boolean actionBatchLarge;
     private SwipeCard canvas;
@@ -65,7 +60,7 @@ public final class MainActivity extends Activity {
     private FrameLayout deck;
     private SwipeCard backCard;
     private ImageView backImage;
-    private View topChromeMask, bottomChromeMask;
+
     private Bitmap displayedImage;
     private Photo nextPreview, previousPreview;
     private String dragDirection = "left";
@@ -76,7 +71,7 @@ public final class MainActivity extends Activity {
         @Override protected int sizeOf(Long key, Bitmap bitmap) { return bitmap.getAllocationByteCount(); }
     };
     private final java.util.Set<Long> prefetching = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private TextView title, counter, detail, emptyMessage, trashCount;
+    private TextView title, counter, detail, albumDetail, emptyMessage, trashCount;
     private ImageButton favoritesButton, trashButton;
     private View progressFill;
     private int current = -1;
@@ -113,8 +108,13 @@ public final class MainActivity extends Activity {
             trashIndex = state.getInt("trashIndex");
             returningFromSettings = state.getBoolean("returningFromSettings");
         }
+        BG=getColor(R.color.canvas); SURFACE=getColor(R.color.control_surface);
+        WHITE=getColor(R.color.ink); MUTED=getColor(R.color.secondary_ink);
+        MINT=getColor(R.color.favorite); CORAL=getColor(R.color.recycle);
         buildUi();
-        getWindow().getInsetsController().setSystemBarsAppearance(0,
+        getWindow().getInsetsController().setSystemBarsAppearance(
+                (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES ? 0 :
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
                 WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
             if (busy || canvas.isTransitioning()) return;
@@ -180,118 +180,60 @@ public final class MainActivity extends Activity {
     }
 
     private void buildUi() {
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setClipChildren(false);
-        root.setClipToPadding(false);
-        root.setBackgroundColor(BG);
-        root.setPadding(dp(20), dp(12), dp(20), dp(12));
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            root.setPadding(dp(20) + bars.left, dp(12) + bars.top, dp(20) + bars.right, dp(12) + bars.bottom);
-            return insets;
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
+        root.setOnApplyWindowInsetsListener((v,insets) -> {
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            root.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         setContentView(root);
-
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setElevation(dp(32));
-        root.addView(header, new LinearLayout.LayoutParams(-1, dp(56)));
-        LinearLayout heading = new LinearLayout(this);
-        heading.setOrientation(LinearLayout.VERTICAL);
-        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-        title = label("拾光整理", 24, WHITE, true);
-        heading.addView(title);
-        favoritesButton = iconButton(R.drawable.ic_favorite, "收藏夹", MINT, Color.TRANSPARENT, 48);
-        favoritesButton.setOnClickListener(v -> { if (!canvas.isTransitioning()) toggleFavorites(); });
-        header.addView(favoritesButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        FrameLayout trashControl = new FrameLayout(this);
-        header.addView(trashControl, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        trashButton = iconButton(R.drawable.ic_trash, "待回收 0", MUTED, Color.TRANSPARENT, 48);
-        trashButton.setOnClickListener(v -> toggleTrash());
-        trashControl.addView(trashButton, new FrameLayout.LayoutParams(-1, -1));
-        trashCount = label("", 10, BG, true);
-        trashCount.setGravity(Gravity.CENTER);
-        trashCount.setMinWidth(dp(16));
-        trashCount.setPadding(dp(3), 0, dp(3), 0);
-        trashCount.setBackground(shape(CORAL, 8));
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(24),0,dp(12),0);
+        root.addView(header,new LinearLayout.LayoutParams(-1,dp(60)));
+        title=label("拾光整理",20,WHITE,true);header.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+        favoritesButton=iconButton(R.drawable.ic_favorite,"收藏夹",MUTED,Color.TRANSPARENT,48);
+        favoritesButton.setOnClickListener(v -> {if(!canvas.isTransitioning())toggleFavorites();});
+        header.addView(favoritesButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        FrameLayout trashControl=new FrameLayout(this);header.addView(trashControl,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        trashButton=iconButton(R.drawable.ic_trash,"待回收 0",MUTED,Color.TRANSPARENT,48);trashButton.setOnClickListener(v -> toggleTrash());
+        trashControl.addView(trashButton,new FrameLayout.LayoutParams(-1,-1));
+        trashCount=label("",10,BG,true);trashCount.setGravity(Gravity.CENTER);trashCount.setMinWidth(dp(15));
+        trashCount.setPadding(dp(3),0,dp(3),0);trashCount.setBackground(shape(CORAL,8));
         trashCount.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(-2, dp(16), Gravity.TOP | Gravity.END);
-        badgeLp.setMargins(0, dp(3), dp(2), 0);
-        trashControl.addView(trashCount, badgeLp);
-        ImageButton more = iconButton(R.drawable.ic_more, "更多", MUTED, Color.TRANSPARENT, 48);
-        more.setOnClickListener(v -> showMenu(more));
-        header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
-
-        LinearLayout stats = new LinearLayout(this);
-        stats.setElevation(dp(32));
-        stats.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(-1, dp(32));
-        statsLp.topMargin = dp(4);
-        root.addView(stats, statsLp);
-        counter = label("读取照片中…", 12, MUTED, false);
-        stats.addView(counter, new LinearLayout.LayoutParams(0, -1, 1));
-
-        FrameLayout track = new FrameLayout(this);
-        track.setElevation(dp(32));
-        track.setOutlineProvider(null);
-        track.setBackground(shape(SURFACE, 3));
-        root.addView(track, new LinearLayout.LayoutParams(-1, dp(2)));
-        progressFill = new View(this);
-        progressFill.setBackground(shape(MINT, 3));
-        track.addView(progressFill, new FrameLayout.LayoutParams(0, -1));
-        track.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> updateProgress());
-
-        deck = new FrameLayout(this);
-        deck.setClipChildren(false);
-        deck.setClipToPadding(false);
-        LinearLayout.LayoutParams deckLp = new LinearLayout.LayoutParams(-1, 0, 1);
-        deckLp.topMargin = dp(16);
-        root.addView(deck, deckLp);
-        backCard = new SwipeCard(this);
-        backCard.setEnabled(false);
+        FrameLayout.LayoutParams countLp=new FrameLayout.LayoutParams(-2,dp(15),Gravity.TOP|Gravity.END);countLp.topMargin=dp(3);countLp.setMarginEnd(dp(2));
+        trashControl.addView(trashCount,countLp);
+        ImageButton more=iconButton(R.drawable.ic_more,"更多",MUTED,Color.TRANSPARENT,48);more.setOnClickListener(v -> showMenu(more));
+        header.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        LinearLayout progress=new LinearLayout(this);progress.setGravity(Gravity.CENTER_VERTICAL);progress.setPadding(dp(24),0,dp(24),0);
+        root.addView(progress,new LinearLayout.LayoutParams(-1,dp(Math.max(24,24*getResources().getConfiguration().fontScale))));
+        counter=label("读取照片中…",12,MUTED,false);counter.setId(R.id.review_progress);
+        progress.addView(counter,new LinearLayout.LayoutParams(0,-1,1));
+        FrameLayout track=new FrameLayout(this);track.setBackground(shape(SURFACE,2));
+        progress.addView(track,new LinearLayout.LayoutParams(dp(80),dp(2)));
+        progressFill=new View(this);progressFill.setBackground(shape(MINT,2));track.addView(progressFill,new FrameLayout.LayoutParams(0,-1));
+        track.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {if(r-l!=or-ol)updateProgress();});
+        deck=new FrameLayout(this);deck.setClipChildren(true);deck.setClipToPadding(true);
+        LinearLayout.LayoutParams deckLp=new LinearLayout.LayoutParams(-1,0,1);deckLp.topMargin=dp(8);deckLp.bottomMargin=dp(8);
+        root.addView(deck,deckLp);
+        backCard=new SwipeCard(this);backCard.setEnabled(false);backCard.setTranslationZ(0);
         backCard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        backCard.setOnClickListener(v -> openDetails());
-        backCard.setContentDescription("查看照片");
-        backCard.setBackground(shape(SURFACE, 24));
-        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER);
-        backCard.setScaleX(.97f); backCard.setScaleY(.97f);
-        backImage = new ImageView(this);
-        backImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        backCard.setOnClickListener(v -> openDetails());backCard.setContentDescription("查看照片");
+        backCard.setBackground(shape(SURFACE,16));
+        backImage=new ImageView(this);backImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         backImage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        backCard.addView(backImage, new FrameLayout.LayoutParams(-1, -1));
-        backCard.setVisibility(View.INVISIBLE);
-        deck.addView(backCard, backLp);
-        canvas = new SwipeCard(this);
-        canvas.setBackground(shape(SURFACE, 24));
-        canvas.setContentDescription("查看照片");
-        canvas.setOnClickListener(v -> openDetails());
-        FrameLayout.LayoutParams canvasLp = new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER);
-        deck.addView(canvas, canvasLp);
-        deck.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (right-left != oldRight-oldLeft || bottom-top != oldBottom-oldTop) {
-                thumbnailSize = new Size(Math.max(1, Math.min(1600, right-left)), Math.max(1, Math.min(1600, bottom-top)));
-                fitCard(canvas, displayedImage);
-                updateBackdrop(dragDirection, 0);
-                layoutChromeMasks();
+        backCard.addView(backImage,new FrameLayout.LayoutParams(-1,-1));backCard.setVisibility(View.INVISIBLE);
+        deck.addView(backCard,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        canvas=new SwipeCard(this);canvas.setBackground(shape(SURFACE,16));canvas.setTranslationZ(dp(1));
+        canvas.setContentDescription("查看照片");canvas.setOnClickListener(v -> openDetails());
+        deck.addView(canvas,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setContentDescription("当前照片");
+        canvas.addView(image,new FrameLayout.LayoutParams(-1,-1));
+        emptyMessage=label("",17,MUTED,false);emptyMessage.setGravity(Gravity.CENTER);emptyMessage.setPadding(dp(32),0,dp(32),0);
+        emptyMessage.setTranslationZ(dp(2));deck.addView(emptyMessage,new FrameLayout.LayoutParams(-1,-1));
+        deck.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if(r-l!=or-ol||b-t!=ob-ot){
+                thumbnailSize=new Size(Math.max(1,Math.min(1600,r-l-dp(32))),Math.max(1,Math.min(1600,b-t-dp(8))));
+                fitCard(canvas,displayedImage);updateBackdrop(dragDirection,0);
             }
         });
-        topChromeMask = new View(this);
-        bottomChromeMask = new View(this);
-        for (View mask : new View[]{topChromeMask, bottomChromeMask}) {
-            mask.setElevation(dp(24)); mask.setOutlineProvider(null);
-            mask.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            deck.addView(mask, new FrameLayout.LayoutParams(0, 0));
-        }
-        image = new ImageView(this);
-        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        image.setContentDescription("当前照片");
-        canvas.addView(image, new FrameLayout.LayoutParams(-1, -1));
-        emptyMessage = label("", 17, WHITE, false);
-        emptyMessage.setGravity(Gravity.CENTER);
-        emptyMessage.setPadding(dp(30), dp(30), dp(30), dp(30));
-        emptyMessage.setElevation(dp(12));
-        deck.addView(emptyMessage, new FrameLayout.LayoutParams(-1, -1));
         SwipeCard.Listener gestures = new SwipeCard.Listener() {
             @Override public boolean canSwipe(String direction) {
                 if (!favoritesMode && !trashMode && "right".equals(direction) && !previousAvailable) return false;
@@ -321,29 +263,35 @@ public final class MainActivity extends Activity {
                     default: return R.drawable.ic_next;
                 }
             }
-            @Override public void onDrag(String direction, float progress) { updateBackdrop(direction, progress); }
+            @Override public void onDrag(String direction, float progress) { updateActionFeedback(direction, progress); updateBackdrop(direction, progress); }
             @Override public void onCommit(String direction) { prepareSwipe(direction); }
             @Override public void onSwipe(String direction) { swipe(direction); }
         };
         canvas.setListener(gestures); backCard.setListener(gestures);
 
-        detail = label("", 13, MUTED, false);
-        detail.setElevation(dp(32));
-        detail.setGravity(Gravity.CENTER);
-        detail.setSingleLine(true);
-        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-1, dp(30));
-        detailLp.topMargin = dp(14);
-        root.addView(detail, detailLp);
-        updateMediaAccess();
 
-        actions = new LinearLayout(this);
-        actions.setElevation(dp(32));
-        actions.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(-1, dp(100));
-        actionLp.topMargin = dp(6);
-        root.addView(actions, actionLp);
-        renderActions();
+        metadata=new LinearLayout(this);metadata.setOrientation(LinearLayout.VERTICAL);metadata.setTranslationZ(dp(2));
+        deck.addView(metadata,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+        detail=label("",16,WHITE,true);detail.setId(R.id.photo_date);detail.setSingleLine(true);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        detail.setMinHeight(dp(26));metadata.addView(detail,new LinearLayout.LayoutParams(-1,-2));
+        albumDetail=label("",12,MUTED,false);albumDetail.setId(R.id.photo_album);albumDetail.setSingleLine(true);albumDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        albumDetail.setMinHeight(dp(21));metadata.addView(albumDetail,new LinearLayout.LayoutParams(-1,-2));
+        updateMediaAccess();
+        actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER);actions.setPadding(dp(16),dp(2),dp(16),dp(12));
+        root.addView(actions,new LinearLayout.LayoutParams(-1,dp(68)));renderActions();
+        if(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            root.removeView(header);root.removeView(progress);root.removeView(deck);root.removeView(actions);deck.removeView(metadata);
+            root.setOrientation(LinearLayout.HORIZONTAL);
+            root.addView(deck,new LinearLayout.LayoutParams(0,-1,1));
+            LinearLayout side=new LinearLayout(this);side.setOrientation(LinearLayout.VERTICAL);
+            root.addView(side,new LinearLayout.LayoutParams(dp(340),-1));
+            side.addView(header,new LinearLayout.LayoutParams(-1,dp(60)));
+            side.addView(progress,new LinearLayout.LayoutParams(-1,dp(Math.max(24,24*getResources().getConfiguration().fontScale))));
+            metadata.setPadding(dp(24),dp(20),dp(24),0);
+            side.addView(metadata,new LinearLayout.LayoutParams(-1,-2));
+            side.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));
+            side.addView(actions,new LinearLayout.LayoutParams(-1,dp(68)));
+        }
     }
 
     private ImageButton iconButton(int icon, String caption, int tint, int background, int size) {
@@ -354,7 +302,7 @@ public final class MainActivity extends Activity {
         button.setPadding(padding, padding, padding, padding);
         button.setContentDescription(caption);
         button.setTooltipText(caption);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF),
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf((WHITE & 0xFFFFFF)|0x18000000),
                 shape(background, size / 2), shape(Color.WHITE, size / 2)));
         button.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(this, R.animator.button_press));
         return button;
@@ -370,42 +318,36 @@ public final class MainActivity extends Activity {
     }
 
     private void action(String text, int background, int foreground, Runnable run) {
-        int icon = R.drawable.ic_next;
-        if (text.contains("回收")) icon = R.drawable.ic_trash;
-        else if (text.contains("收藏")) icon = R.drawable.ic_favorite;
-        else if (text.contains("跳过")) icon = R.drawable.ic_up;
-        else if (text.contains("撤回")) icon = R.drawable.ic_restore;
-        else if (text.contains("上一张") || text.contains("返回")) icon = R.drawable.ic_back;
-        int size = background == MINT ? 72 : text.equals("上一张") ? 48 : 64;
-        LinearLayout group = new LinearLayout(this);
-        group.setOrientation(LinearLayout.VERTICAL);
-        group.setGravity(Gravity.CENTER);
-        ImageButton button = iconButton(icon, text, foreground, background, size);
-        button.setOnClickListener(v -> {
-            if (!busy && !canvas.isTransitioning() && pendingTrashIds.length == 0) run.run();
-        });
+        int icon=R.drawable.ic_next;
+        if(text.contains("回收"))icon=R.drawable.ic_trash;
+        else if(text.contains("收藏"))icon=R.drawable.ic_favorite;
+        else if(text.contains("撤回"))icon=R.drawable.ic_restore;
+        else if(text.contains("上一张")||text.contains("返回"))icon=R.drawable.ic_back;
+        boolean compact=text.equals("上一张")||text.equals("下一张");
+        String direction=text.equals("上一张")?"right":text.equals("下一张")?"left":text.equals("回收")?"down":text.equals("收藏")?"up":"";
+        int tint=text.contains("回收")?CORAL:text.contains("收藏")?MINT:WHITE;
+        PhotoActionButton button=new PhotoActionButton(this,icon,text,tint,direction,compact);
+        button.setOnClickListener(v -> {if(!busy&&!canvas.isTransitioning()&&pendingTrashIds.length==0)run.run();});
         actionButtons.add(button);
-        FrameLayout iconSlot = new FrameLayout(this);
-        iconSlot.addView(button, new FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER));
-        group.addView(iconSlot, new LinearLayout.LayoutParams(-1, dp(72)));
-        TextView caption = label(text, 12, MUTED, false);
-        caption.setGravity(Gravity.CENTER);
-        caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        caption.setSingleLine(true);
-        LinearLayout.LayoutParams captionLp = new LinearLayout.LayoutParams(-1, dp(20));
-        captionLp.topMargin = dp(6);
-        group.addView(caption, captionLp);
-        actions.addView(group, new LinearLayout.LayoutParams(0, -1, 1));
-        updateActionEnabled(button);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(compact?dp(48):0,dp(52),compact?0:1);
+        lp.setMargins(dp(4),0,dp(4),0);actions.addView(button,lp);updateActionEnabled(button);
     }
 
-    private void updateActionEnabled(ImageButton button) {
-        String text = button.getContentDescription().toString();
-        boolean enabled = text.equals("选择照片") || text.equals("返回整理") || currentPhoto() != null
-                || (text.equals("上一张") && previousAvailable);
-        if (!favoritesMode && !trashMode && text.equals("上一张")) enabled = previousAvailable;
-        button.setEnabled(enabled);
-        ((View) button.getParent().getParent()).setAlpha(enabled ? 1 : .35f);
+    private void updateActionEnabled(PhotoActionButton button) {
+        String text=button.getContentDescription().toString();
+        boolean enabled=text.equals("选择照片")||text.equals("返回整理")||currentPhoto()!=null||(text.equals("上一张")&&previousAvailable);
+        if(!favoritesMode&&!trashMode&&text.equals("上一张"))enabled=previousAvailable;
+        button.setEnabled(enabled);button.setAlpha(enabled?1:.35f);
+    }
+
+    private void updateActionFeedback(String direction,float progress) {
+        for(PhotoActionButton button:actionButtons)button.feedback(button.direction.equals(direction)?progress:0);
+        if(metadata!=null) {
+            metadata.animate().cancel();
+            float alpha=1-Math.min(1,progress*4);
+            if(progress==0&&!canvas.isDragging()&&metadata.getAlpha()<.999f&&android.animation.ValueAnimator.areAnimatorsEnabled())metadata.animate().alpha(1).setDuration(140).start();
+            else metadata.setAlpha(alpha);
+        }
     }
 
     private void clearActions() {
@@ -417,7 +359,7 @@ public final class MainActivity extends Activity {
         int mode = trashMode ? 2 : favoritesMode ? 1 : 0;
         boolean large = trashMode && queuedPhotos().size() > 1000;
         if (actionMode == mode && actionBatchLarge == large) {
-            for (ImageButton button : actionButtons) updateActionEnabled(button);
+            for (PhotoActionButton button : actionButtons) updateActionEnabled(button);
             return;
         }
         clearActions(); actionMode = mode; actionBatchLarge = large;
@@ -550,37 +492,27 @@ public final class MainActivity extends Activity {
 
     private void fitCard(View card, Bitmap bitmap) {
         if (deck.getWidth() == 0 || deck.getHeight() == 0) return;
-        int availableWidth = deck.getWidth(), availableHeight = deck.getHeight() - dp(10);
+        boolean captionInDeck=metadata==null||metadata.getParent()==deck;
+        int metaHeight=captionInDeck?(metadata==null?dp(47):Math.max(dp(47),metadata.getMeasuredHeight())):0;
+        int availableWidth = Math.max(1,deck.getWidth()-dp(32)), availableHeight = Math.max(1,deck.getHeight()-metaHeight-dp(24));
         int width = availableWidth, height = availableHeight;
         if (bitmap != null) {
             float factor = Math.min(availableWidth / (float) bitmap.getWidth(), availableHeight / (float) bitmap.getHeight());
             width = Math.round(bitmap.getWidth() * factor); height = Math.round(bitmap.getHeight() * factor);
         }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
-        if (lp.width != width || lp.height != height) {
-            lp.width = width; lp.height = height; lp.gravity = Gravity.CENTER; card.setLayoutParams(lp);
+        int top=Math.max(dp(4),(deck.getHeight()-height-metaHeight-(captionInDeck?dp(12):0))/2);
+        if (lp.width != width || lp.height != height || lp.topMargin!=top || lp.gravity!=(Gravity.TOP|Gravity.CENTER_HORIZONTAL)) {
+            lp.width = width; lp.height = height; lp.gravity = Gravity.TOP|Gravity.CENTER_HORIZONTAL;lp.topMargin=top;card.setLayoutParams(lp);
         }
+        if(card==canvas)positionMetadata(width,top+height+dp(12));
     }
 
-    private void layoutChromeMasks() {
-        if (topChromeMask == null || root.getHeight() == 0) return;
-        int fade = dp(16), width = root.getWidth();
-        int topHeight = deck.getTop() + fade;
-        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(width, topHeight);
-        top.setMarginStart(-root.getPaddingLeft()); top.topMargin = -deck.getTop();
-        topChromeMask.setLayoutParams(top);
-        GradientDrawable topGradient = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{BG, BG, BG & 0x00FFFFFF});
-        topGradient.setColors(new int[]{BG, BG, BG & 0x00FFFFFF}, new float[]{0, Math.max(0, 1-fade/(float) topHeight), 1});
-        topChromeMask.setBackground(topGradient);
-        int bottomHeight = Math.max(fade, root.getHeight()-deck.getTop()-deck.getHeight()+fade);
-        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(width, bottomHeight);
-        bottom.setMarginStart(-root.getPaddingLeft()); bottom.topMargin = deck.getHeight()-fade;
-        bottomChromeMask.setLayoutParams(bottom);
-        GradientDrawable bottomGradient = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{BG & 0x00FFFFFF, BG, BG});
-        bottomGradient.setColors(new int[]{BG & 0x00FFFFFF, BG, BG}, new float[]{0, Math.min(1, fade/(float) bottomHeight), 1});
-        bottomChromeMask.setBackground(bottomGradient);
+    private void positionMetadata(int width,int top) {
+        if(metadata==null||metadata.getParent()!=deck)return;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)metadata.getLayoutParams();
+        int targetWidth=Math.min(width,Math.max(1,deck.getWidth()-dp(48)));
+        if(lp.width!=targetWidth||lp.topMargin!=top){lp.width=targetWidth;lp.topMargin=top;metadata.setLayoutParams(lp);}
     }
 
     private void updateBackdrop(String direction, float progress) {
@@ -591,7 +523,8 @@ public final class MainActivity extends Activity {
         Photo target = "right".equals(direction) ? previousPreview : nextPreview;
         Bitmap bitmap = target == null ? null : thumbnails.get(target.id);
         if (bitmap == null) { backCard.setVisibility(View.INVISIBLE); return; }
-        backImage.setImageBitmap(bitmap);
+        if (!(backImage.getDrawable() instanceof BitmapDrawable) || ((BitmapDrawable)backImage.getDrawable()).getBitmap()!=bitmap)
+            backImage.setImageBitmap(bitmap);
         backImage.setVisibility(View.VISIBLE);
         fitCard(backCard, bitmap);
         backCard.setVisibility(View.VISIBLE);
@@ -674,7 +607,7 @@ public final class MainActivity extends Activity {
         retired.setVisibility(View.INVISIBLE);
         canvas = backCard; image = backImage;
         backCard = retired; backImage = retiredImage;
-        canvas.revealInPlace(); canvas.bringToFront();
+        canvas.revealInPlace(); canvas.setTranslationZ(dp(1)); backCard.setTranslationZ(0);
         canvas.setEnabled(true);
         canvas.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
@@ -685,7 +618,10 @@ public final class MainActivity extends Activity {
         Photo photo = currentPhoto();
         if (photo != null) image.setContentDescription(photo.name + "，" + photo.album);
         image.setVisibility(View.VISIBLE);
+        FrameLayout.LayoutParams promoted=(FrameLayout.LayoutParams)canvas.getLayoutParams();
+        positionMetadata(promoted.width,promoted.topMargin+promoted.height+dp(12));
         backdropDeferred = false; dragProgress = 0; dragDirection = "left";
+        updateActionFeedback("",0);
         updateBackdrop("left", 0);
     }
 
@@ -771,7 +707,7 @@ public final class MainActivity extends Activity {
         trashCount.setText(queuedCount > 99 ? "99+" : Integer.toString(queuedCount));
         trashCount.setVisibility(!trashMode && queuedCount > 0 ? View.VISIBLE : View.GONE);
         counter.setText(trashMode ? "等待回收 " + queuedPhotos().size() + " 张" :
-                favoritesMode ? "已收藏 " + favoritePhotos().size() + " 张" : "已整理 " + done + " / " + photos.size());
+                favoritesMode ? "已收藏 " + favoritePhotos().size() + " 张" : done + " / " + photos.size());
         updateProgress();
         imageGeneration++;
         if (photo == null) {
@@ -781,7 +717,7 @@ public final class MainActivity extends Activity {
             emptyMessage.setVisibility(View.VISIBLE);
             emptyMessage.setText(trashMode ? "没有待回收的照片" : favoritesMode ? "没有收藏的照片" :
                     photos.isEmpty() ? "没有可访问的照片" : done == photos.size() ? "本轮已整理完成" : "已到最后一张");
-            detail.setText("");
+            detail.setText(""); albumDetail.setText("");
             if (!favoritesMode && !trashMode) getPreferences(MODE_PRIVATE).edit().putLong("current_photo", -1).apply();
             backdropDeferred = false;
             canvas.revealInPlace();
@@ -791,7 +727,7 @@ public final class MainActivity extends Activity {
         image.setVisibility(View.VISIBLE);
         image.setContentDescription(photo.name + "，" + photo.album);
         String date = photo.takenAt > 0 ? photoDate.format(new Date(photo.takenAt)) : "未知日期";
-        detail.setText(getString(R.string.photo_detail, date, photo.album));
+        detail.setText(date); albumDetail.setText(photo.album);
         if (!favoritesMode && !trashMode) getPreferences(MODE_PRIVATE).edit().putLong("current_photo", photo.id).apply();
         int generation = imageGeneration;
         boolean entering = canvas.isTransitioning();
@@ -937,7 +873,7 @@ public final class MainActivity extends Activity {
         if (decision == null || !decision.animationFinished || decision.saved == null) return;
         pendingSwipe = null; busy = false;
         if (!decision.saved) {
-            canvas.revealInPlace();
+            canvas.revealInPlace(); updateActionFeedback("",0);
             Toast.makeText(this, "保存失败，请重试", Toast.LENGTH_SHORT).show();
             render();
             return;

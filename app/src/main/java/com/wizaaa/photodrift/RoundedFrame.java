@@ -34,6 +34,10 @@ class RoundedFrame extends FrameLayout {
     }
 
     @Override public void draw(Canvas canvas) {
+        if (canvas.isHardwareAccelerated()) {
+            super.draw(canvas);
+            return;
+        }
         int save = canvas.save();
         canvas.clipPath(clip);
         super.draw(canvas);

@@ -1,0 +1,9 @@
+<resources>
+    <color name="canvas">#F8FAFB</color>
+    <color name="control_surface">#EAF0F2</color>
+    <color name="raised_surface">#FFFFFF</color>
+    <color name="ink">#182126</color>
+    <color name="secondary_ink">#65737B</color>
+    <color name="favorite">#17584F</color>
+    <color name="recycle">#982F3B</color>
+</resources>

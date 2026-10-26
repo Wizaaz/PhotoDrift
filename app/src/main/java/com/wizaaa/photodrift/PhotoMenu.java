@@ -19,13 +19,13 @@ final class PhotoMenu {
         float density = context.getResources().getDisplayMetrics().density;
         java.util.function.IntUnaryOperator dp = value -> Math.round(value * density);
         RoundedFrame surface = new RoundedFrame(context, 20);
-        surface.setBackground(shape(ThemeTokens.RAISED, dp.applyAsInt(20)));
+        surface.setBackground(shape(context.getColor(R.color.raised_surface), dp.applyAsInt(20)));
         LinearLayout rows = new LinearLayout(context);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setPadding(dp.applyAsInt(8), dp.applyAsInt(8), dp.applyAsInt(8), dp.applyAsInt(8));
         surface.addView(rows);
         PopupWindow window = new PopupWindow(surface, dp.applyAsInt(232), -2, true);
-        window.setBackgroundDrawable(shape(ThemeTokens.RAISED, dp.applyAsInt(20)));
+        window.setBackgroundDrawable(shape(context.getColor(R.color.raised_surface), dp.applyAsInt(20)));
         window.setElevation(dp.applyAsInt(12));
         window.setOutsideTouchable(true);
         if (ValueAnimator.areAnimatorsEnabled()) window.setAnimationStyle(R.style.PhotoMenuMotion);
@@ -35,14 +35,14 @@ final class PhotoMenu {
             LinearLayout row = new LinearLayout(context);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp.applyAsInt(16), 0, dp.applyAsInt(8), 0);
-            row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), null, shape(Color.WHITE, dp.applyAsInt(12))));
+            row.setBackground(new RippleDrawable(ColorStateList.valueOf((context.getColor(R.color.ink)&0xFFFFFF)|0x18000000), null, shape(Color.WHITE, dp.applyAsInt(12))));
             TextView text = new TextView(context);
-            text.setText(labels[index]); text.setTextSize(15); text.setTextColor(ThemeTokens.TEXT);
+            text.setText(labels[index]); text.setTextSize(15); text.setTextColor(context.getColor(R.color.ink));
             row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
             if (action == 3) {
                 CheckBox check = new CheckBox(context);
                 check.setChecked(mediaAccess); check.setClickable(false); check.setFocusable(false);
-                check.setButtonTintList(ColorStateList.valueOf(ThemeTokens.ACCENT));
+                check.setButtonTintList(ColorStateList.valueOf(context.getColor(R.color.favorite)));
                 row.addView(check, new LinearLayout.LayoutParams(dp.applyAsInt(40), dp.applyAsInt(48)));
             }
             row.setOnClickListener(view -> { window.dismiss(); selected.accept(action); });

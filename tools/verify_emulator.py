@@ -12,7 +12,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "qa-output"
@@ -103,12 +103,13 @@ def queued():
 def launch():
     adb("shell", "am", "force-stop", APP)
     adb("shell", "am", "start", "-n", APP + "/.MainActivity")
-    wait_for(lambda: "已整理" in ET.tostring(ui(), encoding="unicode"), "review screen did not load")
+    wait_for(lambda: any(n.get("resource-id", "").endswith("/review_progress") and "/" in n.get("text", "") for n in ui().iter("node")), "review screen did not load")
 
 
 def seed():
     fixture = OUT / "photos"
     fixture.mkdir(exist_ok=True)
+    design = sorted(Path(os.environ["PHOTODRIFT_DESIGN_PHOTOS"]).glob("*.jpg")) if os.environ.get("PHOTODRIFT_DESIGN_PHOTOS") else []
     adb("shell", "mkdir", "-p", "/sdcard/Pictures/PhotoDrift-QA")
     for i in range(12):
         image = Image.new("RGB", (900, 1200), (85+i*5, 124+i*4, 170+i*3))
@@ -120,6 +121,8 @@ def seed():
         file = fixture / f"memory-{i+1:02}.jpg"
         image.save(file)
         dimensions = [(900, 1200), (1600, 900), (1600, 400), (700, 1600)][i % 4]
+        if design:
+            image = ImageOps.fit(Image.open(design[i % len(design)]).convert("RGB"), dimensions, Image.Resampling.LANCZOS)
         image.resize(dimensions, Image.Resampling.LANCZOS).save(file)
         target = "/sdcard/Pictures/PhotoDrift-QA/" + file.name
         adb("push", str(file), target)
@@ -200,6 +203,9 @@ def main():
     check(queued() == 0, "authorized down swipe trashes immediately without queue or popup")
     screenshot("04-no-confirmation-mode")
     adb("shell", "settings", "put", "global", "animator_duration_scale", "0")
+    before_cancel = statuses()
+    swipe("down", small=True)
+    check(statuses() == before_cancel, "disabled system animations still cancel a short drag without processing")
     before = count(2)
     swipe("up")
     check(count(2) == before+1, "disabled system animations still commit exactly once")
@@ -222,7 +228,7 @@ def main():
     adb("shell", "input", "keyevent", "4")
     time.sleep(.7)
     tap_text("返回")
-    wait_for(lambda: "已整理" in ET.tostring(ui(), encoding="unicode"), "details did not return to review")
+    wait_for(lambda: any(n.get("resource-id", "").endswith("/review_progress") for n in ui().iter("node")), "details did not return to review")
     check(statuses() == before_details, "details and gallery navigation preserve photo decisions")
     bounds = photo_bounds()
     recorder = subprocess.Popen([str(ADB), "-s", SERIAL, "shell", "screenrecord", "--time-limit", "10", "/sdcard/photodrift-motion.mp4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
