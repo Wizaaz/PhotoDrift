@@ -61,6 +61,10 @@ javac -version
 
 缩放几何另有 5 项本地测试。`ViewerTestRunner` 通过真实触摸注入验证双击、双指缩放、平移和页面重建恢复；设备测试 APK 由 `assembleDebugAndroidTest` 构建。
 
+运行设备测试时传入 `-e suite swipe` 可执行 6 项手势连续性回归，覆盖斜向边界、受限方向、拖回中心、松手误触与重新接住卡片，并向实际主页面注入完整的拖出再返回路径。
+
+传入 `-e suite navigation` 可检查一万条记录下的界面更新耗时、连续切图与控件复用。测量方法和限制见 [性能检查](docs/performance-0.3.1.md)。发布用 `assembleRelease` 生成关闭调试的 APK，目前沿用本机现有测试签名以支持覆盖安装；正式上架前需要独立管理签名密钥。
+
 `tools/verify_emulator.py` 使用本任务专用的 `PhotoDrift_API37` 模拟器与合成照片进行交互回归，输出截图、结果和动效录像至被 Git 忽略的 `qa-output/`。脚本需要 Pillow 与 `ANDROID_HOME`，会重置该模拟器中的测试应用数据。
 
 `tools/capture_motion.py` 录制四向慢速拖动，供检查真实照片边缘、父容器裁切、后层预览和操作区遮挡层级。

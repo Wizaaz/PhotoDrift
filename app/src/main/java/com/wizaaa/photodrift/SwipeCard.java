@@ -42,7 +42,8 @@ final class SwipeCard extends RoundedFrame {
     private Listener listener;
     private VelocityTracker velocity;
     private float downX, downY;
-    private boolean tracking, thresholdCrossed, transitioning;
+    private float originX, originY, originRotation, originScale;
+    private boolean tracking, dragged, pickedUp, thresholdCrossed, transitioning;
     private String outgoing = "up";
     private String badgeDirection;
 
@@ -73,6 +74,7 @@ final class SwipeCard extends RoundedFrame {
     private int dp(float value) { return Math.round(value * density); }
     void setListener(Listener value) { listener = value; }
     boolean isTransitioning() { return transitioning; }
+    boolean isDragging() { return tracking && (dragged || pickedUp); }
     private float threshold() { return Math.max(dp(64), Math.min(dp(110), getWidth() * .24f)); }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -81,27 +83,39 @@ final class SwipeCard extends RoundedFrame {
             case MotionEvent.ACTION_DOWN:
                 cancelSprings();
                 animate().cancel();
+                badge.animate().cancel();
                 releaseVelocity();
                 velocity = VelocityTracker.obtain();
-                velocity.addMovement(event);
+                trackVelocity(event);
                 downX = event.getRawX(); downY = event.getRawY();
+                originX = getTranslationX() / resistance(getTranslationX(), true);
+                originY = getTranslationY() / resistance(getTranslationY(), false);
+                originRotation = getRotation(); originScale = getScaleX();
+                pickedUp = Math.hypot(originX, originY) > .5f || Math.abs(originScale - 1) > .001f;
+                dragged = false;
                 tracking = true;
                 thresholdCrossed = false;
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (!tracking) return true;
-                velocity.addMovement(event);
+                trackVelocity(event);
                 float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
-                if (Math.max(Math.abs(dx), Math.abs(dy)) <= slop) return true;
+                if (!dragged && !pickedUp && Math.max(Math.abs(dx), Math.abs(dy)) <= slop) return true;
+                dragged = true;
+                dx += originX; dy += originY;
                 String direction = SwipeDecision.direction(dx, dy);
                 boolean allowed = listener.canSwipe(direction);
-                float resistance = allowed ? 1 : .16f;
-                boolean horizontal = Math.abs(dx) > Math.abs(dy);
-                setTranslationX(dx * resistance * (horizontal ? 1 : .35f));
-                setTranslationY(dy * resistance * (horizontal ? .35f : 1));
-                setRotation(Math.max(-9, Math.min(9, dx / Math.max(1, getWidth()) * (horizontal ? 12 : 3))));
-                float progress = Math.min(1, Math.max(Math.abs(dx), Math.abs(dy)) / threshold());
-                setScaleX(1 - progress * .025f); setScaleY(getScaleX());
+                // Each axis follows the finger independently, including across diagonals and the center.
+                setTranslationX(dx * resistance(dx, true));
+                setTranslationY(dy * resistance(dy, false));
+                float originLength = originX * originX + originY * originY;
+                float weight = originLength < .25f ? 0 : Math.max(0, Math.min(1,
+                        (dx * originX + dy * originY) / originLength));
+                setRotation(rotationFor(getTranslationX()) + weight * (originRotation
+                        - rotationFor(originX * resistance(originX, true))));
+                float progress = progressFor(dx, dy);
+                setScaleX(1 - progress * .025f + weight * (originScale - (1 - progressFor(originX, originY) * .025f)));
+                setScaleY(getScaleX());
                 showBadge(direction, allowed ? progress : Math.min(.5f, progress));
                 listener.onDrag(direction, allowed ? progress : 0);
                 boolean crossed = allowed && (thresholdCrossed ? progress > .74f : progress >= 1);
@@ -112,16 +126,16 @@ final class SwipeCard extends RoundedFrame {
             case MotionEvent.ACTION_UP:
                 if (!tracking) return true;
                 tracking = false;
-                velocity.addMovement(event);
+                trackVelocity(event);
                 velocity.computeCurrentVelocity(1000);
-                float x = event.getRawX() - downX, y = event.getRawY() - downY;
+                float x = originX + event.getRawX() - downX, y = originY + event.getRawY() - downY;
                 String action = SwipeDecision.direction(x, y);
-                boolean commit = listener.canSwipe(action) && SwipeDecision.commits(x, y,
+                boolean commit = dragged && listener.canSwipe(action) && SwipeDecision.commits(x, y,
                         velocity.getXVelocity(), velocity.getYVelocity(), threshold(), density);
                 releaseVelocity();
                 if (commit) animateAction(action);
                 else {
-                    if (Math.max(Math.abs(x), Math.abs(y)) < slop) performClick();
+                    if (!dragged && !pickedUp && Math.max(Math.abs(x), Math.abs(y)) < slop) performClick();
                     settle();
                 }
                 return true;
@@ -136,6 +150,21 @@ final class SwipeCard extends RoundedFrame {
     }
 
     @Override public boolean performClick() { super.performClick(); return true; }
+
+    private float resistance(float value, boolean horizontal) {
+        String direction = horizontal ? (value >= 0 ? "right" : "left") : (value >= 0 ? "down" : "up");
+        return listener.canSwipe(direction) ? 1 : .16f;
+    }
+
+    private float rotationFor(float x) { return Math.max(-9, Math.min(9, x / Math.max(1, getWidth()) * 7)); }
+    private float progressFor(float x, float y) { return Math.min(1, Math.max(Math.abs(x), Math.abs(y)) / threshold()); }
+
+    private void trackVelocity(MotionEvent event) {
+        MotionEvent screenEvent = MotionEvent.obtain(event);
+        screenEvent.offsetLocation(event.getRawX() - event.getX(), event.getRawY() - event.getY());
+        velocity.addMovement(screenEvent);
+        screenEvent.recycle();
+    }
 
     private void showBadge(String direction, float progress) {
         badge.bringToFront();

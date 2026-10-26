@@ -84,7 +84,8 @@ def swipe(direction, bounds=None, small=False):
 
 
 def statuses():
-    data = adb("exec-out", "run-as", APP, "cat", "databases/photo_drift.db", binary=True)
+    command = ("cat", f"/data/user/0/{APP}/databases/photo_drift.db") if os.environ.get("PHOTODRIFT_ROOTED") == "1" else ("run-as", APP, "cat", "databases/photo_drift.db")
+    data = adb("exec-out", *command, binary=True)
     file = OUT / "state.db"
     file.write_bytes(data)
     with sqlite3.connect(file) as connection:
@@ -131,7 +132,8 @@ def main():
     check(adb("shell", "getprop", "ro.build.version.sdk").strip() == "37", "running Android 17 / API 37")
     if any("providers.media" in n.get("package", "") and n.get("text") == "Deny" for n in ui().iter("node")):
         tap_text("Deny")
-    adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
+    apk = Path(os.environ.get("PHOTODRIFT_APK", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk")))
+    adb("install", "-r", str(apk))
     adb("shell", "pm", "clear", APP)
     seed()
     adb("shell", "pm", "grant", APP, "android.permission.READ_MEDIA_IMAGES")
