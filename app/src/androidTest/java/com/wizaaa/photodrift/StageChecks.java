@@ -85,7 +85,7 @@ final class StageChecks {
             Instrumentation.ActivityMonitor overviewMonitor=test.addMonitor(OverviewActivity.class.getName(),null,false);
             Rect button=bounds(overview);tap(button.centerX(),button.centerY());Activity opened=test.waitForMonitorWithTimeout(overviewMonitor,5000);
             require(opened!=null,"overview button keeps its click behavior instead of starting a stage gesture");test.removeMonitor(overviewMonitor);test.runOnMainSync(opened::finish);
-            result.putString("stream",checks+" stage/material checks passed; extreme aspect ratios; real blank gestures; grouped tools; eighteen theme fills\n");code=Activity.RESULT_OK;
+            result.putString("stream",checks+" stage/material checks passed; extreme aspect ratios; real blank gestures; grouped tools; theme fills="+(AppAppearance.themeCount()*2)+"\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally{
             if(activity!=null){try{PhotoDatabase db=(PhotoDatabase)get("database");((ExecutorService)get("worker")).submit(()->{for(Uri uri:fixtures)db.getWritableDatabase().delete("photos","media_id=?",new String[]{uri.getLastPathSegment()});}).get(5,TimeUnit.SECONDS);}catch(Exception ignored){}test.runOnMainSync(activity::finish);}
@@ -100,7 +100,8 @@ final class StageChecks {
             AppAppearance.save(base,mode,accent);Context context=AppAppearance.wrap(base);Bitmap bitmap=Bitmap.createBitmap(160,80,Bitmap.Config.ARGB_8888);
             FloatingSurface surface=new FloatingSurface(context,24);surface.setBounds(0,0,160,80);surface.draw(new Canvas(bitmap));int color=bitmap.getPixel(80,40);
             int max=Math.max(Color.red(color),Math.max(Color.green(color),Color.blue(color))),min=Math.min(Color.red(color),Math.min(Color.green(color),Color.blue(color)));
-            require(max-min>=30&&bitmap.getPixel(60,40)==bitmap.getPixel(100,40)&&fills.add(color),"each theme paints a distinct solid colored capsule");
+            boolean monochrome=AppAppearance.themeName(accent).equals("纯黑")||AppAppearance.themeName(accent).equals("纯白");
+            require((monochrome?(color==Color.BLACK||color==Color.WHITE):max-min>=30&&fills.add(color))&&bitmap.getPixel(60,40)==bitmap.getPixel(100,40),"each theme paints a solid colored or pure monochrome capsule");
             require(contrast(color,AppAppearance.onSurface(context))>=4.5&&contrast(context.getColor(R.color.canvas),AppAppearance.accent(context))>=4.5,"capsule labels and canvas actions retain 4.5:1 contrast");bitmap.recycle();
         }}finally{AppAppearance.save(base,oldMode,oldAccent);}
     }

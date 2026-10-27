@@ -37,6 +37,7 @@ final class AppearanceDialog {
         TextView done=text(activity,"完成",16);done.setGravity(Gravity.CENTER);done.setMinHeight(dp.applyAsInt(52));
         done.setTextColor(AppAppearance.onSurface(activity));done.setClickable(true);done.setFocusable(true);
         GradientDrawable doneFill=new GradientDrawable();doneFill.setColor(AppAppearance.surface(activity));doneFill.setCornerRadius(dp.applyAsInt(26));
+        doneFill.setStroke(dp.applyAsInt(1),(AppAppearance.onSurface(activity)&0xFFFFFF)|0x24000000);
         done.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x26FFFFFF),doneFill,null));
         int count=AppAppearance.themeCount();int[] selected={AppAppearance.selection(activity)};
         TextView[] swatches=new TextView[count];LinearLayout[] tiles=new LinearLayout[count];
@@ -59,6 +60,7 @@ final class AppearanceDialog {
                     selected[0]=index;
                     for(int n=0;n<count;n++){swatches[n].setText(n==index?"✓":"");tiles[n].setSelected(n==index);}
                     doneFill.setColor(AppAppearance.surface(activity,index));done.setTextColor(AppAppearance.onSurface(activity,index));
+                    doneFill.setStroke(dp.applyAsInt(1),(AppAppearance.onSurface(activity,index)&0xFFFFFF)|0x24000000);
                     for(int n=0;n<3;n++)((RadioButton)modes.getChildAt(n)).setButtonTintList(ColorStateList.valueOf(AppAppearance.accent(activity,index)));
                 });
                 colors.addView(tile,new LinearLayout.LayoutParams(0,-2,1));
@@ -78,7 +80,8 @@ final class AppearanceDialog {
         android.graphics.Insets bars=activity.getWindowManager().getCurrentWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
         int available=Math.max(dp.applyAsInt(180),bounds.height()-bars.top-bars.bottom-dp.applyAsInt(32));
         float fontScale=activity.getResources().getConfiguration().fontScale;
-        dialog.getWindow().setLayout(Math.min(dp.applyAsInt(landscape?640:380),bounds.width()-bars.left-bars.right-dp.applyAsInt(40)),Math.min(available,dp.applyAsInt(Math.round(610+Math.max(0,fontScale-1)*160))));
+        int extraRows=Math.max(0,(count+columns-1)/columns-(9+columns-1)/columns);
+        dialog.getWindow().setLayout(Math.min(dp.applyAsInt(landscape?640:380),bounds.width()-bars.left-bars.right-dp.applyAsInt(40)),Math.min(available,dp.applyAsInt(Math.round(610+extraRows*80+Math.max(0,fontScale-1)*160))));
     }
     private static TextView text(Activity activity,String value,int size){TextView view=new TextView(activity);view.setText(value);view.setTextSize(size);view.setTextColor(activity.getColor(R.color.ink));return view;}
 }
