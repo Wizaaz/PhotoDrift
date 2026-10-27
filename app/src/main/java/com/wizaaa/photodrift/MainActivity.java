@@ -62,6 +62,9 @@ public final class MainActivity extends Activity {
     private final List<PhotoActionButton> actionButtons = new ArrayList<>();
     private int actionMode = -1;
     private boolean actionBatchLarge;
+    private final java.util.Map<Integer,ActionRow> actionRows=new java.util.HashMap<>();
+    private int activeActionKey=-1;
+    private static final class ActionRow {final ActionDock dock;final List<PhotoActionButton> buttons;ActionRow(ActionDock dock,List<PhotoActionButton> buttons){this.dock=dock;this.buttons=buttons;}}
     private SwipeCard canvas;
     private ImageView image;
     private FrameLayout deck;
@@ -183,6 +186,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        for(ActionRow row:actionRows.values())row.dock.animate().setListener(null).cancel();
         cancelPageChange();
         imageGeneration++;
         worker.execute(database::close);
@@ -326,18 +330,22 @@ public final class MainActivity extends Activity {
         albumDetail.setMinHeight(dp(24));metadata.addView(albumDetail,albumLp);
         metadata.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot&&metadata.getParent()==deck)fitCard(canvas,displayedImage);});
         updateMediaAccess();
-        actions=new ActionDock(this);
         FrameLayout actionBar=new FrameLayout(this);actionBar.setClipChildren(false);actionBar.setClipToPadding(false);
-        actionBar.addView(actions,new FrameLayout.LayoutParams(dp(312),actionHeight()+dp(24),Gravity.CENTER));
+        for(int key=0;key<5;key++){
+            actions=new ActionDock(this);actionButtons.clear();populateActions(key);actions.setCompactActions(key==0);
+            actionRows.put(key,new ActionRow(actions,new ArrayList<>(actionButtons)));
+            FrameLayout.LayoutParams row=new FrameLayout.LayoutParams(dp(312),actionHeight()+dp(24),Gravity.CENTER);
+            if(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE){row.gravity=Gravity.CENTER_VERTICAL|Gravity.END;row.setMarginEnd(dp(20));}
+            actionBar.addView(actions,row);actions.setVisibility(View.INVISIBLE);
+        }
+        actions=actionRows.get(0).dock;actionButtons.clear();actionButtons.addAll(actionRows.get(0).buttons);
         actionBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
             int width=Math.max(1,Math.min(dp(312),r-l-dp(32)));
-            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)actions.getLayoutParams();
-            if(lp.width!=width){lp.width=width;actions.setLayoutParams(lp);}
+            for(ActionRow row:actionRows.values()){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)row.dock.getLayoutParams();if(lp.width!=width){lp.width=width;row.dock.setLayoutParams(lp);}}
         });
         root.addView(actionBar,new FrameLayout.LayoutParams(-1,actionHeight()+dp(48),Gravity.BOTTOM));renderActions();
         if(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE){
             deck.removeView(metadata);
-            FrameLayout.LayoutParams dockLp=(FrameLayout.LayoutParams)actions.getLayoutParams();dockLp.gravity=Gravity.CENTER_VERTICAL|Gravity.END;dockLp.setMarginEnd(dp(20));actions.setLayoutParams(dockLp);
             metadata.setOrientation(LinearLayout.VERTICAL);metadata.setGravity(Gravity.START);metadata.setPadding(dp(12),dp(4),dp(12),dp(4));
             detail.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));albumDetail.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
             albumDetail.setMaxWidth(dp(288));albumDetail.setGravity(Gravity.START);albumDetail.setSingleLine(false);albumDetail.setMaxLines(2);
@@ -390,7 +398,7 @@ public final class MainActivity extends Activity {
         return dp(scale>1.3f?Math.max(64,14*scale*2.5f+4):64);
     }
 
-    private void action(String text, int background, int foreground, Runnable run) {
+    private void action(String text,Runnable run) {
         int icon=R.drawable.ic_next_photo;
         if(text.contains("回收"))icon=R.drawable.ic_trash;
         else if(text.contains("收藏"))icon=R.drawable.ic_favorite;
@@ -401,7 +409,7 @@ public final class MainActivity extends Activity {
         String direction=text.equals("上一张")?"down":text.equals("下一张")?"up":text.equals("回收")?"right":text.equals("收藏")?"left":"";
         int tint=MINT;
         PhotoActionButton button=new PhotoActionButton(this,icon,text,tint,direction,compact);
-        button.setOnClickListener(v -> {if(!busy&&!canvas.isTransitioning()&&pendingTrashIds.length==0)run.run();});
+        button.setOnClickListener(v -> {if(button.isEnabled()&&actionButtons.contains(button)&&!busy&&!canvas.isTransitioning()&&pendingTrashIds.length==0)run.run();});
         actionButtons.add(button);
         float weight=compact?(direction.equals("left")||direction.equals("right")?1.1f:.8f):(text.equals("取消收藏")||text.contains("回收")||text.equals("选择照片")?1.8f:1f);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,actionHeight(),weight);
@@ -413,7 +421,9 @@ public final class MainActivity extends Activity {
         String text=button.getContentDescription().toString();
         boolean enabled=text.equals("选择照片")||text.equals("返回整理")||(!pageChanging&&photoAvailable&&currentPhoto()!=null)||(text.equals("上一张")&&previousAvailable&&!pageChanging);
         if(!favoritesMode&&!trashMode&&text.equals("上一张"))enabled=previousAvailable&&!pageChanging;
-        button.setEnabled(enabled);button.setAlpha(enabled?1:.35f);
+        button.setEnabled(enabled);
+        boolean waiting=currentPhoto()!=null&&(pageChanging||!photoAvailable);
+        button.setAlpha(enabled||waiting?1:.35f);
     }
 
     private void updateActionFeedback(String direction,float progress) {
@@ -427,8 +437,23 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void clearActions() {
-        actions.removeAllViews(); actionButtons.clear(); actionMode = -1;
+    private void selectActionRow(int key){
+        if(activeActionKey==key)return;
+        ActionRow previous=actionRows.get(activeActionKey);ActionDock outgoing=previous==null?null:previous.dock;ActionRow target=actionRows.get(key);activeActionKey=key;
+        actions=target.dock;actionButtons.clear();actionButtons.addAll(target.buttons);
+        for(PhotoActionButton button:actionButtons)updateActionEnabled(button);
+        for(ActionRow row:actionRows.values())if(row.dock!=actions&&row.dock!=outgoing){row.dock.animate().setListener(null).cancel();row.dock.setVisibility(View.INVISIBLE);}
+        actions.animate().setListener(null).cancel();boolean visible=actions.getVisibility()==View.VISIBLE;
+        actions.setVisibility(View.VISIBLE);actions.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if(outgoing==null||!android.animation.ValueAnimator.areAnimatorsEnabled()){
+            if(outgoing!=null){outgoing.animate().setListener(null).cancel();outgoing.setVisibility(View.INVISIBLE);}
+            actions.setAlpha(1);actions.setTranslationY(0);return;
+        }
+        for(PhotoActionButton button:previous.buttons)button.setEnabled(false);
+        outgoing.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);outgoing.feedback("",0);
+        outgoing.animate().setListener(null).cancel();outgoing.animate().alpha(0).translationY(-dp(4)).setDuration(120).setInterpolator(new android.view.animation.AccelerateInterpolator()).setListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator animation){if(actions!=outgoing)outgoing.setVisibility(View.INVISIBLE);}}).start();
+        if(!visible){actions.setAlpha(0);actions.setTranslationY(dp(6));}
+        actions.animate().alpha(1).translationY(0).setDuration(180).setInterpolator(new android.view.animation.PathInterpolator(.2f,0,0,1)).start();
     }
 
     private void renderActions() {
@@ -440,20 +465,25 @@ public final class MainActivity extends Activity {
             for (PhotoActionButton button : actionButtons) updateActionEnabled(button);
             return;
         }
-        clearActions(); actionMode = mode; actionBatchLarge = large;actions.setCompactActions(mode==0);
-        if (trashMode) {
-            action("撤回这张", SURFACE, WHITE, () -> updateCurrent(SwipeDecision.restoredStatus(currentPhoto().status)));
-            action("下一张", SURFACE, WHITE, () -> canvas.animateAction("up"));
-            action(queuedPhotos().size() > 1000 ? "回收1000张" : "全部回收", CORAL, BG, this::flushTrash);
-        } else if (favoritesMode) {
-            action("返回整理", SURFACE, WHITE, () -> toggleFavorites());
-            action("取消收藏", SURFACE, MINT, () -> updateCurrent(1));
-            action("下一张", MINT, BG, () -> canvas.animateAction("up"));
+        actionMode=mode;actionBatchLarge=large;selectActionRow(mode==2&&large?3:mode);
+        for(PhotoActionButton button:actionButtons)updateActionEnabled(button);
+    }
+
+    private void populateActions(int key){
+        if(key==4){action("选择照片",this::requestAccess);return;}
+        if (key==2||key==3) {
+            action("撤回这张", () -> updateCurrent(SwipeDecision.restoredStatus(currentPhoto().status)));
+            action("下一张", () -> canvas.animateAction("up"));
+            action(key==3?"回收1000张":"全部回收",this::flushTrash);
+        } else if (key==1) {
+            action("返回整理", () -> toggleFavorites());
+            action("取消收藏", () -> updateCurrent(1));
+            action("下一张", () -> canvas.animateAction("up"));
         } else {
-            action("上一张", SURFACE, MUTED, () -> canvas.animateAction("down"));
-            action("收藏", MINT, BG, () -> canvas.animateAction("left"));
-            action("回收", SURFACE, CORAL, () -> canvas.animateAction("right"));
-            action("下一张", SURFACE, WHITE, () -> canvas.animateAction("up"));
+            action("上一张", () -> canvas.animateAction("down"));
+            action("收藏", () -> canvas.animateAction("left"));
+            action("回收", () -> canvas.animateAction("right"));
+            action("下一张", () -> canvas.animateAction("up"));
         }
     }
 
@@ -479,8 +509,7 @@ public final class MainActivity extends Activity {
         invalidatePhotoSummary();
         render();
         emptyMessage.setText("尚未选择照片");
-        clearActions();
-        action("选择照片", MINT, BG, this::requestAccess);
+        selectActionRow(4);actionMode=-1;
     }
 
     private void choosePhotos(){
@@ -972,7 +1001,7 @@ public final class MainActivity extends Activity {
     }
 
     private void beginPageChange(){
-        if(pageGhost!=null&&!photoAvailable){stopPageMotion();pageChanging=true;metadata.setAlpha(0);actions.setAlpha(0);return;}
+        if(pageGhost!=null&&!photoAvailable){stopPageMotion();pageChanging=true;metadata.setAlpha(0);return;}
         cancelPageChange();pageChanging=true;
         if(displayedImage!=null&&canvas.getVisibility()==View.VISIBLE){
             pageGhost=new RoundedFrame(this,24);ImageView held=new ImageView(this);held.setScaleType(ImageView.ScaleType.FIT_CENTER);held.setImageBitmap(displayedImage);
@@ -980,7 +1009,7 @@ public final class MainActivity extends Activity {
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(canvas.getWidth(),canvas.getHeight(),Gravity.TOP|Gravity.START);lp.setMarginStart(deck.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?deck.getWidth()-canvas.getRight():canvas.getLeft());lp.topMargin=canvas.getTop();
             pageGhost.setTranslationX(canvas.getTranslationX());pageGhost.setTranslationY(canvas.getTranslationY());pageGhost.setScaleX(canvas.getScaleX());pageGhost.setScaleY(canvas.getScaleY());pageGhost.setRotation(canvas.getRotation());pageGhost.setTranslationZ(dp(1.5f));deck.addView(pageGhost,lp);
         }
-        canvas.revealInPlace();metadata.animate().cancel();metadata.setAlpha(0);actions.animate().cancel();actions.setAlpha(0);
+        canvas.revealInPlace();metadata.animate().cancel();metadata.setAlpha(0);
     }
 
     private void finishPageChange(){
@@ -989,7 +1018,7 @@ public final class MainActivity extends Activity {
         if(!android.animation.ValueAnimator.areAnimatorsEnabled()){cancelPageChange();return;}
         float ghostAlpha=pageGhost==null?0:pageGhost.getAlpha();
         pageMotion=android.animation.ValueAnimator.ofFloat(0,1);pageMotion.setDuration(200);pageMotion.setInterpolator(new android.view.animation.PathInterpolator(.2f,0,0,1));
-        pageMotion.addUpdateListener(a->{float value=(float)a.getAnimatedValue();if(pageGhost!=null)pageGhost.setAlpha(ghostAlpha*(1-value));canvas.setAlpha(value);canvas.setTranslationY(dp(6)*(1-value));metadata.setAlpha(value);actions.setAlpha(value);emptyMessage.setAlpha(value);});
+        pageMotion.addUpdateListener(a->{float value=(float)a.getAnimatedValue();if(pageGhost!=null)pageGhost.setAlpha(ghostAlpha*(1-value));canvas.setAlpha(value);canvas.setTranslationY(dp(6)*(1-value));metadata.setAlpha(value);emptyMessage.setAlpha(value);});
         pageMotion.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator animation){if(animation==pageMotion)cancelPageChange();}});pageMotion.start();
     }
 
@@ -997,7 +1026,7 @@ public final class MainActivity extends Activity {
         stopPageMotion();
         if(pageGhost!=null){deck.removeView(pageGhost);pageGhost=null;}
         pageChanging=false;
-        if(canvas!=null){canvas.setAlpha(1);canvas.setTranslationY(0);metadata.setAlpha(1);actions.setAlpha(1);emptyMessage.setAlpha(1);for(PhotoActionButton button:actionButtons)updateActionEnabled(button);}
+        if(canvas!=null){canvas.setAlpha(1);canvas.setTranslationY(0);metadata.setAlpha(1);emptyMessage.setAlpha(1);for(PhotoActionButton button:actionButtons)updateActionEnabled(button);}
     }
 
     private void stopPageMotion(){if(pageMotion!=null){pageMotion.removeAllListeners();pageMotion.removeAllUpdateListeners();pageMotion.cancel();pageMotion=null;}}

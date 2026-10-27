@@ -33,6 +33,11 @@ final class HandoffChecks {
             await(() -> !bool("busy") && ((java.util.List<?>)get("photos")).size()>=5, "loaded photos");
             test.runOnMainSync(() -> {
                 try {
+                    // Other UI suites can finish the shared synthetic library. This suite needs
+                    // an in-memory pending lane to exercise handoff, not the completed-state path.
+                    @SuppressWarnings("unchecked") java.util.List<Photo> library=(java.util.List<Photo>)get("photos");
+                    for(Photo photo:library)if(photo.status!=3&&!SwipeDecision.queued(photo.status))photo.pending=true;
+                    Method invalidate=MainActivity.class.getDeclaredMethod("invalidatePhotoSummary");invalidate.setAccessible(true);invalidate.invoke(activity);
                     Field index=MainActivity.class.getDeclaredField("current"); index.setAccessible(true); index.setInt(activity,0);
                     Method render=MainActivity.class.getDeclaredMethod("render"); render.setAccessible(true); render.invoke(activity);
                 } catch(Exception error) { throw new RuntimeException(error); }
