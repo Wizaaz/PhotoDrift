@@ -17,15 +17,23 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 
-/** Regression checks for continuous photo space and the shared spring-driven tool layer. */
+/** Pixel and layout regressions for continuous photo space and local action contours. */
 final class DockChecks {
     static void run(Instrumentation test){
         Activity activity=null;Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;int checks=0;
         try{
             activity=test.startActivitySync(new Intent(test.getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             Activity target=activity;long deadline=SystemClock.uptimeMillis()+12000;boolean[] ready={false};
-            while(!ready[0]&&SystemClock.uptimeMillis()<deadline){test.runOnMainSync(()->{try{ready[0]=!field("busy").getBoolean(target)&&field("displayedImage").get(target)!=null;}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(40);}
-            if(!ready[0])throw new AssertionError("photo not ready");test.waitForIdleSync();
+            while(!ready[0]&&SystemClock.uptimeMillis()<deadline){test.runOnMainSync(()->{try{ready[0]=!field("busy").getBoolean(target)&&!((java.util.List<?>)field("photos").get(target)).isEmpty();}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(40);}
+            if(!ready[0])throw new AssertionError("library not ready");
+            test.runOnMainSync(()->{try{
+                @SuppressWarnings("unchecked") java.util.List<Photo> library=(java.util.List<Photo>)field("photos").get(target);int chosen=-1;for(int i=0;i<library.size();i++)if(library.get(i).status!=3&&!SwipeDecision.queued(library.get(i).status)){chosen=i;break;}
+                if(chosen<0)throw new AssertionError("no eligible synthetic photo");field("current").setInt(target,chosen);field("favoritesMode").setBoolean(target,false);field("trashMode").setBoolean(target,false);
+                java.lang.reflect.Method render=MainActivity.class.getDeclaredMethod("render");render.setAccessible(true);render.invoke(target);
+            }catch(Exception e){throw new RuntimeException(e);}});
+            ready[0]=false;deadline=SystemClock.uptimeMillis()+12000;
+            while(!ready[0]&&SystemClock.uptimeMillis()<deadline){test.runOnMainSync(()->{try{ready[0]=field("photoAvailable").getBoolean(target);}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(40);}
+            if(!ready[0])throw new AssertionError("photo not ready");SystemClock.sleep(400);test.waitForIdleSync();
             ActionDock dock=(ActionDock)field("actions").get(target);SwipeCard card=(SwipeCard)field("canvas").get(target);
             View stage=(View)field("deck").get(target);android.widget.FrameLayout root=(android.widget.FrameLayout)field("root").get(target);ImageView image=(ImageView)field("image").get(target);
             File folder=new File(test.getTargetContext().getExternalFilesDir(null),"qa");if(!folder.isDirectory()&&!folder.mkdirs())throw new AssertionError("export directory");
@@ -54,10 +62,30 @@ final class DockChecks {
             if(moving[0]-before[0]<4)throw new AssertionError("selection did not spring toward the new action");checks++;
             SystemClock.sleep(450);test.runOnMainSync(()->{captured[0]=Bitmap.createBitmap(dock.getWidth(),dock.getHeight(),Bitmap.Config.ARGB_8888);dock.draw(new Canvas(captured[0]));});
             try(FileOutputStream out=new FileOutputStream(new File(folder,"shared-dock.png"))){captured[0].compress(Bitmap.CompressFormat.PNG,100,out);}captured[0].recycle();
-            result.putString("stream",checks+" dock checks passed; photo remains visible beyond stage bottom; horizontal decision stays single-photo; selection is continuous and spring-driven\n");code=Activity.RESULT_OK;
+            test.runOnMainSync(()->dock.feedback("right",0));SystemClock.sleep(650);
+            Bitmap idle=capture(test,dock);PhotoActionButton recycle=null,favorite=null;
+            for(int i=0;i<dock.getChildCount();i++){PhotoActionButton item=(PhotoActionButton)dock.getChildAt(i);if(item.direction.equals("right"))recycle=item;if(item.direction.equals("left"))favorite=item;}
+            if(recycle==null||favorite==null)throw new AssertionError("decision actions missing");
+            int cx=recycle.getLeft()+recycle.getWidth()/2,cy=recycle.getTop()+recycle.getHeight()/2,diagonal=dp(target,24),rim=dp(target,29);
+            test.runOnMainSync(()->dock.feedback("right",1));SystemClock.sleep(500);Bitmap active=capture(test,dock);
+            for(int x:new int[]{-1,1})for(int y:new int[]{-1,1}){if(Color.alpha(active.getPixel(cx+x*diagonal,cy+y*diagonal))>4)throw new AssertionError("rectangular feedback remains outside the circular contour");checks++;}
+            if(Color.alpha(idle.getPixel(cx+rim,cy))>4||Color.alpha(active.getPixel(cx+rim,cy))<200)throw new AssertionError("the circular surface did not expand at its own edge");checks++;
+            int fx=favorite.getLeft()+favorite.getWidth()/2,fy=favorite.getTop()+favorite.getHeight()/2;
+            if(Color.alpha(active.getPixel(fx+rim,fy))>4)throw new AssertionError("feedback expands an unrelated action");checks++;
+            try(FileOutputStream out=new FileOutputStream(new File(folder,"circular-feedback.png"))){active.compress(Bitmap.CompressFormat.PNG,100,out);}idle.recycle();active.recycle();
+            test.runOnMainSync(()->dock.feedback("right",0));SystemClock.sleep(650);Bitmap settled=capture(test,dock);
+            if(Color.alpha(settled.getPixel(cx+rim,cy))>4)throw new AssertionError("cancel leaves an extra outer contour");checks++;settled.recycle();
+            int[] layouts={0};android.view.ViewTreeObserver.OnGlobalLayoutListener observer=()->layouts[0]++;
+            test.runOnMainSync(()->dock.getRootView().getViewTreeObserver().addOnGlobalLayoutListener(observer));
+            for(String direction:new String[]{"right","left","up","down"}){test.runOnMainSync(()->dock.feedback(direction,1));SystemClock.sleep(90);}
+            test.runOnMainSync(()->dock.feedback("",0));SystemClock.sleep(650);test.runOnMainSync(()->dock.getRootView().getViewTreeObserver().removeOnGlobalLayoutListener(observer));
+            if(layouts[0]!=0)throw new AssertionError("contour feedback causes layout traversal");checks++;
+            result.putString("stream",checks+" dock/contour checks passed; circular expansion; transparent diagonals; cancellation; zero feedback layouts; photo crosses footer\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally{if(activity!=null){Activity target=activity;test.runOnMainSync(target::finish);}}
         test.finish(code,result);
     }
     private static Field field(String name)throws Exception{Field field=MainActivity.class.getDeclaredField(name);field.setAccessible(true);return field;}
+    private static int dp(Activity activity,float value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
+    private static Bitmap capture(Instrumentation test,View view){Bitmap[] image={null};test.runOnMainSync(()->{image[0]=Bitmap.createBitmap(view.getWidth(),view.getHeight(),Bitmap.Config.ARGB_8888);view.draw(new Canvas(image[0]));});return image[0];}
 }

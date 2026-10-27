@@ -428,7 +428,6 @@ public final class MainActivity extends Activity {
 
     private void updateActionFeedback(String direction,float progress) {
         actions.feedback(direction,progress);
-        for(PhotoActionButton button:actionButtons)button.feedback(button.direction.equals(direction)?progress:0);
         if(metadata!=null) {
             metadata.animate().cancel();
             float alpha=1-Math.min(1,progress*4);

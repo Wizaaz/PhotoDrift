@@ -3,27 +3,39 @@ package com.wizaaa.photodrift;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.FloatPropertyCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
 /** Action hierarchy and release response use existing surfaces and transform properties only. */
 final class PhotoActionButton extends LinearLayout {
     private final ImageView icon;
-    private final int tint;
     private final boolean compact;
+    private final boolean decision;
+    private final int fill,outline,feedbackColor;
+    private final Surface surface,mask;
     private final float density;
-    private final SpringAnimation springX,springY;
+    private final SpringAnimation springX,springY,contour;
+    private float emphasis;
     private float lastProgress=-1;
     final String direction;
+    private static final FloatPropertyCompat<PhotoActionButton> EMPHASIS=new FloatPropertyCompat<>("contourEmphasis"){
+        @Override public float getValue(PhotoActionButton view){return view.emphasis;}
+        @Override public void setValue(PhotoActionButton view,float value){view.emphasis=value;view.surface.invalidateSelf();view.mask.invalidateSelf();}
+    };
 
     PhotoActionButton(Context context){this(context,R.drawable.ic_next_photo,"下一张",AppAppearance.onSurface(context),"up",true);}
 
@@ -31,28 +43,15 @@ final class PhotoActionButton extends LinearLayout {
         super(context);this.direction=direction;this.compact=compact;
         density=getResources().getDisplayMetrics().density;
         boolean secondary=caption.equals("返回整理"),destructive=!compact&&caption.contains("回收");
-        this.tint=compact?AppAppearance.accent(context):destructive?context.getColor(R.color.recycle):secondary?context.getColor(R.color.ink):tint;
-        boolean decision=compact&&("left".equals(direction)||"right".equals(direction));
+        decision=compact&&("left".equals(direction)||"right".equals(direction));
         int content=compact&&!decision?context.getColor(R.color.ink):destructive?context.getColor(R.color.recycle):secondary?context.getColor(R.color.ink):tint;
+        feedbackColor=content;
+        fill=compact?(decision?AppAppearance.surface(context):Color.TRANSPARENT):secondary?Color.TRANSPARENT:destructive?context.getColor(R.color.control_surface):AppAppearance.surface(context);
+        outline=compact?(decision?AppAppearance.edge(context):Color.TRANSPARENT):secondary?Color.TRANSPARENT:destructive?(content&0xFFFFFF)|0x55000000:AppAppearance.edge(context);
         setOrientation(HORIZONTAL);setGravity(Gravity.CENTER);setClickable(true);setFocusable(true);setPadding(dp(10),0,dp(10),0);
         setContentDescription(caption);setTooltipText(caption);
-        float radius=dp(compact?24:26);
-        GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(radius);
-        if(compact){
-            GradientDrawable circle=new GradientDrawable();circle.setCornerRadius(dp(decision?28:24));
-            circle.setColor(decision?AppAppearance.surface(context):Color.TRANSPARENT);
-            if(decision)circle.setStroke(dp(1),AppAppearance.edge(context));
-            android.graphics.drawable.LayerDrawable centered=new android.graphics.drawable.LayerDrawable(new Drawable[]{circle});
-            centered.setLayerSize(0,dp(decision?56:44),dp(decision?56:44));centered.setLayerGravity(0,Gravity.CENTER);
-            GradientDrawable hitMask=new GradientDrawable();hitMask.setColor(Color.WHITE);hitMask.setCornerRadius(dp(decision?28:24));
-            android.graphics.drawable.LayerDrawable maskLayer=new android.graphics.drawable.LayerDrawable(new Drawable[]{hitMask});maskLayer.setLayerSize(0,dp(decision?56:44),dp(decision?56:44));maskLayer.setLayerGravity(0,Gravity.CENTER);
-            setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x22000000),centered,maskLayer));
-        }
-        else {
-            GradientDrawable fill=new GradientDrawable();fill.setColor(secondary?Color.TRANSPARENT:destructive?context.getColor(R.color.control_surface):AppAppearance.surface(context));fill.setCornerRadius(dp(26));
-            if(!secondary)fill.setStroke(dp(1),destructive?(content&0xFFFFFF)|0x55000000:AppAppearance.edge(context));
-            setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x22000000),fill,mask));
-        }
+        surface=new Surface(false);mask=new Surface(true);
+        setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x22000000),surface,mask));
         icon=new ImageView(context);icon.setImageResource(drawable);icon.setImageTintList(ColorStateList.valueOf(content));
         int iconSize=dp(decision?26:22);
         icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(icon,new LayoutParams(iconSize,iconSize));
@@ -65,13 +64,16 @@ final class PhotoActionButton extends LinearLayout {
         label.setSingleLine(false);label.setMaxLines(2);label.setGravity(Gravity.CENTER);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         if(!compact){LayoutParams lp=new LayoutParams(0,-2,1);if(icon.getVisibility()==VISIBLE)lp.setMarginStart(dp(7));addView(label,lp);}
         springX=iconSpring(DynamicAnimation.SCALE_X);springY=iconSpring(DynamicAnimation.SCALE_Y);
+        contour=new SpringAnimation(this,EMPHASIS).setSpring(new SpringForce(0).setStiffness(560).setDampingRatio(.84f));
         setMinimumHeight(dp(52));setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(context,R.animator.button_press));
     }
 
     void feedback(float progress){
         if(!isEnabled())progress=0;
         progress=Math.max(0,Math.min(1,progress));if(Math.abs(progress-lastProgress)<.002f)return;lastProgress=progress;
-        // The touch target and halo stay inside the padded row. Only the glyph moves.
+        if(android.animation.ValueAnimator.areAnimatorsEnabled())contour.animateToFinalPosition(progress);
+        else{contour.cancel();emphasis=progress;surface.invalidateSelf();mask.invalidateSelf();}
+        // Keep the measured touch target fixed while its own contour and glyph respond.
         icon.setTranslationX(("left".equals(direction)?-1:"right".equals(direction)?1:0)*dp(2)*progress);
         icon.setTranslationY(("up".equals(direction)?-1:"down".equals(direction)?1:0)*dp(2)*progress);
         float scale=1+progress*.06f;
@@ -81,6 +83,7 @@ final class PhotoActionButton extends LinearLayout {
 
     void confirm(){
         if(!android.animation.ValueAnimator.areAnimatorsEnabled()||icon.getVisibility()!=VISIBLE)return;
+        contour.cancel();emphasis=Math.max(0,lastProgress)+.12f;contour.setStartVelocity(0).animateToFinalPosition(Math.max(0,lastProgress));
         float target=1+Math.max(0,lastProgress)*.06f;
         springX.cancel();springY.cancel();springX.getSpring().setFinalPosition(target);springY.getSpring().setFinalPosition(target);
         icon.setScaleX(.78f*target);icon.setScaleY(.78f*target);
@@ -92,9 +95,34 @@ final class PhotoActionButton extends LinearLayout {
         animation.setSpring(new SpringForce(1).setStiffness(750).setDampingRatio(.62f));return animation;
     }
 
-    @Override protected void onDetachedFromWindow(){springX.cancel();springY.cancel();super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){springX.cancel();springY.cancel();contour.cancel();emphasis=0;lastProgress=-1;icon.setScaleX(1);icon.setScaleY(1);icon.setTranslationX(0);icon.setTranslationY(0);super.onDetachedFromWindow();}
     @Override public CharSequence getAccessibilityClassName(){return "android.widget.Button";}
     private int dp(float value){return Math.round(value*density);}
 
-    int actionTint(){return tint;}
+    /** The surface and ripple mask share this exact geometry, including during motion. */
+    private final class Surface extends Drawable {
+        private final boolean isMask;
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bounds=new RectF();
+        private int opacity=255;
+        Surface(boolean isMask){this.isMask=isMask;}
+        @Override public void draw(Canvas canvas){
+            float amount=Math.max(0,Math.min(1.12f,emphasis));
+            android.graphics.Rect area=getBounds();
+            if(compact){float side=Math.min(((decision?56:44)+4*amount)*density,Math.min(area.width(),area.height())-density*2);float cx=area.exactCenterX(),cy=area.exactCenterY();bounds.set(cx-side/2,cy-side/2,cx+side/2,cy+side/2);}
+            else{float edge=density*.5f;bounds.set(area.left+edge,area.top+edge,area.right-edge,area.bottom-edge);}
+            paint.setStyle(Paint.Style.FILL);
+            if(isMask){color(Color.WHITE,255);drawShape(canvas);return;}
+            if(compact&&!decision)color(feedbackColor,Math.round(Math.min(1,amount)*14));else color(fill,Color.alpha(fill));
+            drawShape(canvas);
+            int stroke=compact?decision?Math.max(Color.alpha(outline),Math.round(36+Math.min(1,amount)*112)):Math.round(Math.min(1,amount)*58):Color.alpha(outline);
+            if(stroke>0){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density);color(compact?feedbackColor:outline,stroke);drawShape(canvas);}
+        }
+        private void color(int color,int alpha){paint.setColor(color);paint.setAlpha(Math.round(alpha*opacity/255f));}
+        private void drawShape(Canvas canvas){if(compact)canvas.drawCircle(bounds.centerX(),bounds.centerY(),bounds.width()/2,paint);else canvas.drawRoundRect(bounds,bounds.height()/2,bounds.height()/2,paint);}
+        @Override public void setAlpha(int alpha){opacity=alpha;invalidateSelf();}
+        @Override public int getAlpha(){return opacity;}
+        @Override public void setColorFilter(ColorFilter filter){paint.setColorFilter(filter);invalidateSelf();}
+        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+    }
 }
