@@ -16,13 +16,18 @@ final class FloatingSurface extends Drawable {
     private final RectF body=new RectF();
     private final float density,radius;
     private final int surface,edge;
+    private float leftInset,compression;
     FloatingSurface(Context context,float radiusDp){
         density=context.getResources().getDisplayMetrics().density;radius=radiusDp*density;
         surface=AppAppearance.surface(context);edge=AppAppearance.edge(context);
     }
     @Override protected void onBoundsChange(Rect bounds){
-        body.set(bounds.left+density*.5f,bounds.top+density*.5f,bounds.right-density*.5f,bounds.bottom-density*.5f);
+        updateBody();
     }
+    void setLeftInset(float value){leftInset=value;updateBody();invalidateSelf();}
+    void setCompression(float value){compression=value;updateBody();invalidateSelf();}
+    float leftInset(){return leftInset;}
+    private void updateBody(){Rect bounds=getBounds();float inset=density*(.5f+Math.max(0,compression)*1.2f);body.set(bounds.left+leftInset+density*.5f,bounds.top+inset,bounds.right-density*.5f,bounds.bottom-inset);}
     @Override public void draw(Canvas canvas){
         paint.setStyle(Paint.Style.FILL);paint.setColor(surface);canvas.drawRoundRect(body,radius,radius,paint);
         paint.setColor(edge);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density*.7f);

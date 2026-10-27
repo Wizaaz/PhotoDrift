@@ -81,7 +81,6 @@ public final class MainActivity extends Activity {
     private TextView counter, detail, albumDetail, emptyMessage, trashCount;
     private ImageButton favoritesButton, trashButton;
     private ImageButton overviewButton;
-    private androidx.dynamicanimation.animation.SpringAnimation favoritePulseX,favoritePulseY;
     private int current = -1;
     private int favoriteIndex = 0;
     private int imageGeneration = 0;
@@ -97,6 +96,9 @@ public final class MainActivity extends Activity {
     private PendingSwipe pendingSwipe;
     private long pendingOverviewId = -1;
     private ArrayList<String> pendingSelectionUris = new ArrayList<>();
+    private RoundedFrame pageGhost;
+    private boolean pageChanging;
+    private android.animation.ValueAnimator pageMotion;
 
     private static final class PendingSwipe {
         final Photo photo;
@@ -170,13 +172,18 @@ public final class MainActivity extends Activity {
         }
         if (detailsOpened && !busy) {
             detailsOpened = false;
-            thumbnails.evictAll();
-            if (hasAccess()) render();
+            Photo returning=currentPhoto();
+            if(hasAccess()&&returning!=null)worker.execute(()->{
+                boolean available=false;long modified=returning.generation;
+                try(Cursor cursor=getContentResolver().query(returning.uri(),new String[]{MediaStore.Images.Media._ID,MediaStore.Images.Media.GENERATION_MODIFIED},null,null,null)){available=cursor!=null&&cursor.moveToFirst();if(available)modified=cursor.getLong(1);}catch(Exception ignored){}
+                if(!available)runOnUiThread(()->{if(!isDestroyed()&&currentPhoto()==returning){thumbnails.remove(returning.id);scan();}});
+                else if(modified!=returning.generation){long changed=modified;runOnUiThread(()->{if(isDestroyed()||currentPhoto()!=returning)return;returning.generation=changed;thumbnails.remove(returning.id);int generation=imageGeneration;images.execute(()->{Bitmap updated=thumbnail(returning);runOnUiThread(()->{if(!isDestroyed()&&imageGeneration==generation&&!pageChanging&&!canvas.isTransitioning()&&currentPhoto()==returning&&updated!=null)displayPhoto(updated,false,generation);});});});}
+            });
         }
     }
 
     @Override protected void onDestroy() {
-        if(favoritePulseX!=null){favoritePulseX.cancel();favoritePulseY.cancel();}
+        cancelPageChange();
         imageGeneration++;
         worker.execute(database::close);
         worker.shutdown();
@@ -228,9 +235,9 @@ public final class MainActivity extends Activity {
         progressGroup.addView(scopeLabel,new LinearLayout.LayoutParams(-1,-2));scopeLabel.setVisibility(View.GONE);
         overviewButton=iconButton(R.drawable.ic_grid,"总览",MINT,Color.TRANSPARENT,48);
         overviewButton.setId(R.id.open_overview);overviewButton.setOnClickListener(v->openOverview());
-        overviewButton.setVisibility(View.GONE);
-        LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER);tools.setBackground(new FloatingSurface(this,24));
-        header.addView(tools,new LinearLayout.LayoutParams(dp(144),dp(48)));
+        overviewButton.setVisibility(View.INVISIBLE);
+        ToolCapsule tools=new ToolCapsule(this);
+        header.addView(tools,new LinearLayout.LayoutParams(dp(192),dp(48)));
         tools.addView(overviewButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
         favoritesButton=iconButton(R.drawable.ic_favorite,"收藏夹",MINT,Color.TRANSPARENT,48);
         favoritesButton.setOnClickListener(v -> {if(!canvas.isTransitioning())toggleFavorites();});
@@ -272,7 +279,7 @@ public final class MainActivity extends Activity {
             @Override public boolean canSwipe(String direction) {
                 if (!favoritesMode && !trashMode && "down".equals(direction) && !previousAvailable) return false;
                 if (trashMode && "right".equals(direction)) return false;
-                return !busy && pendingTrashIds.length == 0 && (photoAvailable
+                return !busy && !pageChanging && pendingTrashIds.length == 0 && (photoAvailable
                         || (!favoritesMode && !trashMode && currentPhoto()==null && !photos.isEmpty() && "down".equals(direction)));
             }
             @Override public String caption(String direction) {
@@ -314,9 +321,10 @@ public final class MainActivity extends Activity {
         detail=label("",15,WHITE,true);detail.setId(R.id.photo_date);detail.setSingleLine(true);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);detail.setMinHeight(dp(28));
         metadata.addView(detail,new LinearLayout.LayoutParams(largeText?-1:0,-2,largeText?0:1));
         albumDetail=label("",12,MUTED,false);albumDetail.setId(R.id.photo_album);albumDetail.setSingleLine(true);albumDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        if(!largeText){albumDetail.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);albumDetail.setMaxWidth(dp(88));}
+        if(!largeText){albumDetail.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);}
         LinearLayout.LayoutParams albumLp=new LinearLayout.LayoutParams(largeText?-1:-2,-2);if(!largeText)albumLp.setMarginStart(dp(12));
         albumDetail.setMinHeight(dp(24));metadata.addView(albumDetail,albumLp);
+        metadata.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot&&metadata.getParent()==deck)fitCard(canvas,displayedImage);});
         updateMediaAccess();
         actions=new ActionDock(this);
         FrameLayout actionBar=new FrameLayout(this);actionBar.setClipChildren(false);actionBar.setClipToPadding(false);
@@ -338,8 +346,8 @@ public final class MainActivity extends Activity {
     }
 
     private ImageButton iconButton(int icon, String caption, int tint, int background, int size) {
-        ImageButton button = new ImageButton(this);
-        button.setImageResource(icon);
+        HeaderIconButton button = new HeaderIconButton(this);
+        button.setIcon(icon);
         button.setImageTintList(ColorStateList.valueOf(tint));
         int padding = dp((size - (size >= 64 ? 28 : 24)) / 2f);
         button.setPadding(padding, padding, padding, padding);
@@ -347,7 +355,6 @@ public final class MainActivity extends Activity {
         button.setTooltipText(caption);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf((MINT & 0xFFFFFF)|0x22000000),
                 shape(background, size / 2), shape(Color.WHITE, size / 2)));
-        button.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(this, R.animator.button_press));
         return button;
     }
 
@@ -404,8 +411,8 @@ public final class MainActivity extends Activity {
 
     private void updateActionEnabled(PhotoActionButton button) {
         String text=button.getContentDescription().toString();
-        boolean enabled=text.equals("选择照片")||text.equals("返回整理")||currentPhoto()!=null||(text.equals("上一张")&&previousAvailable);
-        if(!favoritesMode&&!trashMode&&text.equals("上一张"))enabled=previousAvailable;
+        boolean enabled=text.equals("选择照片")||text.equals("返回整理")||(!pageChanging&&photoAvailable&&currentPhoto()!=null)||(text.equals("上一张")&&previousAvailable&&!pageChanging);
+        if(!favoritesMode&&!trashMode&&text.equals("上一张"))enabled=previousAvailable&&!pageChanging;
         button.setEnabled(enabled);button.setAlpha(enabled?1:.35f);
     }
 
@@ -514,14 +521,14 @@ public final class MainActivity extends Activity {
             int added=0;
             String[] columns = {MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
                     MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.DATE_TAKEN,
-                    MediaStore.Images.Media.DATE_ADDED,MediaStore.Images.Media.BUCKET_ID};
+                    MediaStore.Images.Media.DATE_ADDED,MediaStore.Images.Media.BUCKET_ID,MediaStore.Images.Media.GENERATION_MODIFIED};
             try (Cursor cursor = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                     columns, null, null, MediaStore.Images.Media.DATE_ADDED + " DESC")) {
                 if (cursor != null) {
                     while (cursor.moveToNext()) {
                         long date = cursor.getLong(3);
                         if (date <= 0) date = cursor.getLong(4) * 1000;
-                        found.add(new Photo(cursor.getLong(0), cursor.getString(1), cursor.getString(2), date,cursor.getString(5)));
+                        Photo foundPhoto=new Photo(cursor.getLong(0),cursor.getString(1),cursor.getString(2),date,cursor.getString(5));foundPhoto.generation=cursor.getLong(6);found.add(foundPhoto);
                     }
                 }
                 database.merge(found);
@@ -623,6 +630,10 @@ public final class MainActivity extends Activity {
         if(metadata==null||metadata.getParent()!=deck)return;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)metadata.getLayoutParams();
         int targetWidth=Math.min(Math.max(width,dp(304)),Math.max(1,deck.getWidth()-dp(48)));
+        boolean stacked=getResources().getConfiguration().fontScale>1.3f||detail.getPaint().measureText(detail.getText().toString())+albumDetail.getPaint().measureText(albumDetail.getText().toString())+dp(16)>targetWidth;
+        int orientation=stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL;
+        if(metadata.getOrientation()!=orientation){metadata.setOrientation(orientation);detail.setLayoutParams(new LinearLayout.LayoutParams(stacked?-1:0,-2,stacked?0:1));LinearLayout.LayoutParams album=new LinearLayout.LayoutParams(stacked?-1:-2,-2);if(!stacked)album.setMarginStart(dp(12));albumDetail.setLayoutParams(album);}
+        albumDetail.setGravity(Gravity.CENTER_VERTICAL|(stacked?Gravity.START:Gravity.END));albumDetail.setSingleLine(!stacked);albumDetail.setEllipsize(null);
         if(lp.width!=targetWidth||lp.topMargin!=top){lp.width=targetWidth;lp.topMargin=top;metadata.setLayoutParams(lp);}
     }
 
@@ -638,14 +649,7 @@ public final class MainActivity extends Activity {
     }
 
     private void pulseFavorite(){
-        if(!android.animation.ValueAnimator.areAnimatorsEnabled())return;
-        if(favoritePulseX==null){
-            favoritePulseX=new androidx.dynamicanimation.animation.SpringAnimation(favoritesButton,androidx.dynamicanimation.animation.DynamicAnimation.SCALE_X,1);
-            favoritePulseY=new androidx.dynamicanimation.animation.SpringAnimation(favoritesButton,androidx.dynamicanimation.animation.DynamicAnimation.SCALE_Y,1);
-            favoritePulseX.getSpring().setStiffness(650).setDampingRatio(.68f);favoritePulseY.getSpring().setStiffness(650).setDampingRatio(.68f);
-        }
-        favoritePulseX.cancel();favoritePulseY.cancel();favoritesButton.setScaleX(.9f);favoritesButton.setScaleY(.9f);
-        favoritePulseX.setStartVelocity(2.2f).start();favoritePulseY.setStartVelocity(2.2f).start();
+        ((HeaderIconButton)favoritesButton).pulse();
     }
 
     private boolean bindPreview(String direction) {
@@ -766,6 +770,8 @@ public final class MainActivity extends Activity {
         }
         canvas.revealInPlace();
         photoAvailable=bitmap!=null;
+        if(pageChanging)finishPageChange();
+        else for(PhotoActionButton button:actionButtons)updateActionEnabled(button);
         updateBackdrop("up", 0);
     }
 
@@ -790,6 +796,7 @@ public final class MainActivity extends Activity {
         positionMetadata(promoted.width,promoted.topMargin+promoted.height+dp(12));
         backdropDeferred = false; dragProgress = 0; dragDirection = "up";
         photoAvailable=displayedImage!=null;
+        for(PhotoActionButton button:actionButtons)updateActionEnabled(button);
         updateActionFeedback("",0);
         updateBackdrop("up", 0);
     }
@@ -843,19 +850,18 @@ public final class MainActivity extends Activity {
     }
 
     private void openDetails() {
-        if (busy || !photoAvailable || detailsOpened || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
+        if (busy || pageChanging || !photoAvailable || detailsOpened || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
         Photo photo = currentPhoto();
         if (photo == null) return;
         detailsOpened = true;
+        ViewerPreview.offer(photo.uri(),displayedImage);
         startActivity(new Intent(this, PhotoViewerActivity.class).setData(photo.uri())
                 .putExtra("photo_name", photo.name));
     }
 
     private void render() {
-        overviewButton.setVisibility(favoritesMode||trashMode?View.VISIBLE:View.GONE);
-        View tools=(View)overviewButton.getParent();
-        int toolWidth=dp(favoritesMode||trashMode?192:144);
-        if(tools.getLayoutParams().width!=toolWidth){tools.getLayoutParams().width=toolWidth;tools.requestLayout();}
+        ((ToolCapsule)overviewButton.getParent()).setMode(trashMode?2:favoritesMode?1:0);
+        photoAvailable = false;
         preparePreviews();
         renderActions();
         Photo photo = currentPhoto();
@@ -864,13 +870,18 @@ public final class MainActivity extends Activity {
         scopeLabel.setText(reviewAlbumName);scopeLabel.setVisibility(!favoritesMode&&!trashMode&&reviewAlbumName!=null?View.VISIBLE:View.GONE);
         favoritesButton.setContentDescription(favoritesMode ? "返回整理" : "收藏夹");
         favoritesButton.setTooltipText(favoritesMode ? "返回整理" : "收藏夹");
-        favoritesButton.setImageResource(favoritesMode ? R.drawable.ic_back : R.drawable.ic_favorite);
+        ((HeaderIconButton)favoritesButton).setIcon(favoritesMode ? R.drawable.ic_back : R.drawable.ic_favorite);
         trashButton.setContentDescription(trashMode ? "返回整理" : "待回收 " + queuedPhotos().size());
         trashButton.setTooltipText(trashMode ? "返回整理" : "待回收");
-        trashButton.setImageResource(trashMode ? R.drawable.ic_back : R.drawable.ic_trash);
+        ((HeaderIconButton)trashButton).setIcon(trashMode ? R.drawable.ic_back : R.drawable.ic_trash);
         int queuedCount = queuedPhotos().size();
         counter.setTextSize(favoritesMode||trashMode||getResources().getConfiguration().fontScale>1.3f?14:18);
-        trashCount.setText(queuedCount > 99 ? "99+" : Integer.toString(queuedCount));
+        String badge=queuedCount>99?"99+":Integer.toString(queuedCount);
+        if(!badge.contentEquals(trashCount.getText())){
+            trashCount.setText(badge);trashCount.animate().cancel();
+            if(queuedCount>0&&android.animation.ValueAnimator.areAnimatorsEnabled()){trashCount.setScaleX(.82f);trashCount.setScaleY(.82f);trashCount.animate().scaleX(1).scaleY(1).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(1.5f)).start();}
+            else{trashCount.setScaleX(1);trashCount.setScaleY(1);}
+        }
         trashCount.setVisibility(!trashMode && queuedCount > 0 ? View.VISIBLE : View.GONE);
         counter.setText(trashMode ? "待回收 " + queuedPhotos().size() :
                 favoritesMode ? "收藏 " + favoritePhotos().size() : done + " / " + scopeTotal);
@@ -886,6 +897,7 @@ public final class MainActivity extends Activity {
             if (!favoritesMode && !trashMode) getPreferences(MODE_PRIVATE).edit().putLong("current_photo", -1).apply();
             backdropDeferred = false;
             canvas.revealInPlace();
+            if(pageChanging)finishPageChange();
             return;
         }
         emptyMessage.setVisibility(View.GONE);
@@ -899,7 +911,7 @@ public final class MainActivity extends Activity {
         Bitmap cached = thumbnails.get(photo.id);
         if (cached != null) displayPhoto(cached, entering, generation);
         else {
-            if(!entering){displayedImage=null;image.setImageDrawable(null);canvas.setVisibility(View.INVISIBLE);}
+            if(!entering){if(!pageChanging){displayedImage=null;image.setImageDrawable(null);}canvas.setVisibility(View.INVISIBLE);}
             images.execute(() -> {
             Bitmap result = thumbnail(photo);
             runOnUiThread(() -> {
@@ -959,9 +971,41 @@ public final class MainActivity extends Activity {
         render();
     }
 
+    private void beginPageChange(){
+        if(pageGhost!=null&&!photoAvailable){stopPageMotion();pageChanging=true;metadata.setAlpha(0);actions.setAlpha(0);return;}
+        cancelPageChange();pageChanging=true;
+        if(displayedImage!=null&&canvas.getVisibility()==View.VISIBLE){
+            pageGhost=new RoundedFrame(this,24);ImageView held=new ImageView(this);held.setScaleType(ImageView.ScaleType.FIT_CENTER);held.setImageBitmap(displayedImage);
+            pageGhost.addView(held,new FrameLayout.LayoutParams(-1,-1));pageGhost.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(canvas.getWidth(),canvas.getHeight(),Gravity.TOP|Gravity.START);lp.setMarginStart(deck.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?deck.getWidth()-canvas.getRight():canvas.getLeft());lp.topMargin=canvas.getTop();
+            pageGhost.setTranslationX(canvas.getTranslationX());pageGhost.setTranslationY(canvas.getTranslationY());pageGhost.setScaleX(canvas.getScaleX());pageGhost.setScaleY(canvas.getScaleY());pageGhost.setRotation(canvas.getRotation());pageGhost.setTranslationZ(dp(1.5f));deck.addView(pageGhost,lp);
+        }
+        canvas.revealInPlace();metadata.animate().cancel();metadata.setAlpha(0);actions.animate().cancel();actions.setAlpha(0);
+    }
+
+    private void finishPageChange(){
+        if(!pageChanging)return;
+        stopPageMotion();
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled()){cancelPageChange();return;}
+        float ghostAlpha=pageGhost==null?0:pageGhost.getAlpha();
+        pageMotion=android.animation.ValueAnimator.ofFloat(0,1);pageMotion.setDuration(200);pageMotion.setInterpolator(new android.view.animation.PathInterpolator(.2f,0,0,1));
+        pageMotion.addUpdateListener(a->{float value=(float)a.getAnimatedValue();if(pageGhost!=null)pageGhost.setAlpha(ghostAlpha*(1-value));canvas.setAlpha(value);canvas.setTranslationY(dp(6)*(1-value));metadata.setAlpha(value);actions.setAlpha(value);emptyMessage.setAlpha(value);});
+        pageMotion.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator animation){if(animation==pageMotion)cancelPageChange();}});pageMotion.start();
+    }
+
+    private void cancelPageChange(){
+        stopPageMotion();
+        if(pageGhost!=null){deck.removeView(pageGhost);pageGhost=null;}
+        pageChanging=false;
+        if(canvas!=null){canvas.setAlpha(1);canvas.setTranslationY(0);metadata.setAlpha(1);actions.setAlpha(1);emptyMessage.setAlpha(1);for(PhotoActionButton button:actionButtons)updateActionEnabled(button);}
+    }
+
+    private void stopPageMotion(){if(pageMotion!=null){pageMotion.removeAllListeners();pageMotion.removeAllUpdateListeners();pageMotion.cancel();pageMotion=null;}}
+
     private void toggleFavorites() {
         if (busy || pendingTrashIds.length != 0) return;
         if (!hasAccess()) { requestAccess(); return; }
+        beginPageChange();
         trashMode = false;
         favoritesMode = !favoritesMode;
         favoriteIndex = 0;
@@ -987,6 +1031,7 @@ public final class MainActivity extends Activity {
     private void toggleTrash() {
         if (busy || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
         if (!hasAccess()) { requestAccess(); return; }
+        beginPageChange();
         trashMode = !trashMode;
         favoritesMode = false;
         trashIndex = 0;
@@ -1007,7 +1052,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateCurrent(int status) {
-        if (busy) return;
+        if (busy||pageChanging||!photoAvailable) return;
         Photo photo = currentPhoto();
         if (photo == null) return;
         // Reviewing history must not silently remove an existing favorite when skipping it.
@@ -1145,6 +1190,8 @@ public final class MainActivity extends Activity {
         }
         if (request == OVERVIEW_REQUEST) {
             if (result == RESULT_OK && data != null) {
+                Photo prior=currentPhoto();long chosen=data.getLongExtra("photo_id",-1);
+                if(!photos.isEmpty()&&(prior==null||prior.id!=chosen))beginPageChange();
                 boolean selectedTrash=data.getBooleanExtra("trash",false);
                 trashMode=selectedTrash;favoritesMode=!selectedTrash;
                 pendingOverviewId=data.getLongExtra("photo_id",-1);

@@ -38,11 +38,13 @@ final class PhotoActionButton extends LinearLayout {
         GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(radius);
         if(compact){
             GradientDrawable circle=new GradientDrawable();circle.setCornerRadius(dp(decision?28:24));
-            circle.setColor(decision?AppAppearance.surface(context):context.getColor(R.color.control_surface));
-            circle.setStroke(dp(1),decision?AppAppearance.edge(context):(context.getColor(R.color.ink)&0xFFFFFF)|0x26000000);
+            circle.setColor(decision?AppAppearance.surface(context):Color.TRANSPARENT);
+            if(decision)circle.setStroke(dp(1),AppAppearance.edge(context));
             android.graphics.drawable.LayerDrawable centered=new android.graphics.drawable.LayerDrawable(new Drawable[]{circle});
             centered.setLayerSize(0,dp(decision?56:44),dp(decision?56:44));centered.setLayerGravity(0,Gravity.CENTER);
-            setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x22000000),centered,centered.getConstantState().newDrawable()));
+            GradientDrawable hitMask=new GradientDrawable();hitMask.setColor(Color.WHITE);hitMask.setCornerRadius(dp(24));
+            android.graphics.drawable.LayerDrawable maskLayer=new android.graphics.drawable.LayerDrawable(new Drawable[]{hitMask});maskLayer.setLayerSize(0,dp(decision?56:44),dp(decision?56:44));maskLayer.setLayerGravity(0,Gravity.CENTER);
+            setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x22000000),centered,maskLayer));
         }
         else {
             GradientDrawable fill=new GradientDrawable();fill.setColor(AppAppearance.surface(context));fill.setCornerRadius(dp(26));

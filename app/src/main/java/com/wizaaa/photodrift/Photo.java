@@ -13,6 +13,7 @@ final class Photo {
     double order;
     int status;
     boolean pending = true;
+    long generation;
 
     Photo(long id, String name, String album, long takenAt) {
         this(id,name,album,takenAt,null);

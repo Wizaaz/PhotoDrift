@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 
 final class AlbumDialog {
     static void show(Activity activity,List<Photo> photos,String selectedId,Consumer<AlbumGroups.Album> selected){
-        List<AlbumGroups.Album> albums=AlbumGroups.from(photos);Dialog dialog=new Dialog(activity);
+        List<AlbumGroups.Album> albums=AlbumGroups.from(photos);Dialog dialog=PhotoSheet.create(activity);
         java.util.function.IntUnaryOperator dp=n->Math.round(n*activity.getResources().getDisplayMetrics().density);
         LinearLayout panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp.applyAsInt(20),dp.applyAsInt(24),dp.applyAsInt(20),dp.applyAsInt(12));
         TextView title=new TextView(activity);title.setText("按相册整理");title.setTextSize(22);title.setTextColor(activity.getColor(R.color.ink));title.setPadding(dp.applyAsInt(12),0,0,dp.applyAsInt(16));panel.addView(title);

@@ -18,7 +18,7 @@ import java.util.function.IntConsumer;
 /** Content-neutral sheet; the selected theme is reserved for actionable accents. */
 final class PhotoMenu {
     static void show(Context context, View anchor, boolean mediaAccess, IntConsumer selected) {
-        Activity activity=(Activity)context;Dialog dialog=new Dialog(activity);
+        Activity activity=(Activity)context;Dialog dialog=PhotoSheet.create(activity);
         java.util.function.IntUnaryOperator dp=value->Math.round(value*context.getResources().getDisplayMetrics().density);
         LinearLayout rows=new LinearLayout(context);rows.setOrientation(LinearLayout.VERTICAL);
         rows.setPadding(dp.applyAsInt(20),dp.applyAsInt(24),dp.applyAsInt(20),dp.applyAsInt(16));
@@ -35,7 +35,7 @@ final class PhotoMenu {
             if(action==3&&mediaAccess){android.graphics.drawable.Drawable check=context.getDrawable(R.drawable.ic_check).mutate();check.setTint(AppAppearance.accent(context));check.setBounds(0,0,dp.applyAsInt(20),dp.applyAsInt(20));row.setCompoundDrawablesRelative(icon,null,check,null);row.setStateDescription("已开启");}
             GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(dp.applyAsInt(16));
             row.setBackground(new RippleDrawable(ColorStateList.valueOf((AppAppearance.accent(context)&0xFFFFFF)|0x16000000),null,mask));
-            row.setOnClickListener(v->{dialog.dismiss();selected.accept(action);});rows.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            row.setOnClickListener(v->{if(action!=4&&action!=5&&action!=6)dialog.dismiss();selected.accept(action);});rows.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
         ScrollView scroll=new ScrollView(context);scroll.setVerticalScrollBarEnabled(false);scroll.addView(rows);
         int width=Math.min(dp.applyAsInt(420),activity.getWindowManager().getCurrentWindowMetrics().getBounds().width()-dp.applyAsInt(24));

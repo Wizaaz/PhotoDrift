@@ -45,7 +45,7 @@ public final class OverviewActivity extends Activity {
     private int restoredPosition;
     @Override protected void attachBaseContext(Context base){super.attachBaseContext(AppAppearance.wrap(base));}
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);trash=getIntent().getBooleanExtra("trash",false);restoredPosition=state==null?0:state.getInt("position");
+        super.onCreate(state);PageMotion.configure(this,false);trash=getIntent().getBooleanExtra("trash",false);restoredPosition=state==null?0:state.getInt("position");
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(getColor(R.color.canvas));
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());root.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(12),0,dp(20),0);

@@ -8,6 +8,10 @@ from verify_albums import state
 
 def bounds(node):return tuple(map(int,re.findall(r'\d+',node.get('bounds'))))
 def node(caption):return next(n for n in qa.ui().iter('node') if n.get('content-desc')==caption)
+def launch_photo():
+    qa.launch()
+    try:qa.photo_bounds()
+    except StopIteration:qa.tap_text('上一张')
 
 
 def main():
@@ -20,7 +24,7 @@ def main():
         qa.adb('shell','settings','put','system','user_rotation','0')
         qa.adb('shell','settings','put','system','font_scale','1.0')
         qa.adb('shell','cmd','uimode','night','no')
-        qa.adb('shell','wm','size','984x2184');qa.launch()
+        qa.adb('shell','wm','size','984x2184');launch_photo()
         qa.screenshot('09-small-phone-light')
         for caption in ('上一张','收藏','回收','下一张','更多'):
             left,top,right,bottom=bounds(node(caption))
@@ -28,21 +32,23 @@ def main():
         qa.tap_text('更多');qa.screenshot('09-small-phone-menu')
         qa.check(all(any(n.get('text')==label for n in qa.ui().iter('node')) for label in ('选择照片','按相册整理','按时间整理','刷新相册','外观','免确认回收')),'all grouped menu actions fit the small phone')
         qa.adb('shell','input','keyevent','4')
-        qa.adb('shell','settings','put','system','font_scale','2.0');qa.launch();qa.screenshot('09-small-phone-font-200')
+        qa.adb('shell','settings','put','system','font_scale','2.0');launch_photo();qa.screenshot('09-small-phone-font-200')
         progress=next(n for n in qa.ui().iter('node') if n.get('resource-id','').endswith('/review_progress'))
         a,b,c,d=bounds(progress);qa.check(d-b>=74,'200% progress gets its measured text height instead of a fixed clipped row')
         qa.adb('shell','settings','put','system','font_scale','1.0')
-        qa.adb('shell','settings','put','global','animator_duration_scale','0');qa.launch()
+        qa.adb('shell','settings','put','global','animator_duration_scale','0');launch_photo()
+        name=qa.photo_name();rows=qa.adb('shell','content','query','--uri','content://media/external/images/media','--projection','_id:_display_name')
+        target=next(int(re.search(r'_id=(\d+)',line)[1]) for line in rows.splitlines() if '_display_name='+name in line)
         before=state();qa.tap_text('下一张');after=state()
-        qa.check(sum(before[key]!=value for key,value in after.items())==1,'reduced-motion action commits exactly one photo')
+        qa.check(after[target]==(2 if before[target][0]==2 else 1,0) and all(after[key]==value for key,value in before.items() if key!=target),'reduced-motion action reviews only the current photo, including already-reviewed history')
         qa.adb('shell','settings','put','global','animator_duration_scale','1')
-        qa.adb('shell','wm','size','reset');qa.adb('shell','settings','put','system','user_rotation','1');time.sleep(.6);qa.launch()
+        qa.adb('shell','wm','size','reset');qa.adb('shell','settings','put','system','user_rotation','1');time.sleep(.6);launch_photo()
         qa.screenshot('09-landscape')
         photo=qa.photo_bounds();date=next(n for n in qa.ui().iter('node') if n.get('resource-id','').endswith('/photo_date'))
         qa.check(photo[2]<bounds(date)[0],'landscape photo and metadata occupy separate columns')
         for caption in ('收藏','回收','下一张'):
             qa.check(photo[2]<bounds(node(caption))[0],caption+' does not cover the resting landscape photo')
-        qa.adb('shell','settings','put','system','user_rotation','0');qa.adb('shell','cmd','uimode','night','yes');qa.launch();qa.screenshot('09-dark')
+        qa.adb('shell','settings','put','system','user_rotation','0');qa.adb('shell','cmd','uimode','night','yes');launch_photo();qa.screenshot('09-dark')
         qa.tap_text('更多');qa.screenshot('09-dark-menu');qa.adb('shell','input','keyevent','4')
         qa.check(qa.APP not in qa.adb('logcat','-d','-b','crash'),'no app crash across final layout adaptations')
         (qa.OUT/'redesign-results.json').write_text(json.dumps({'passed':qa.checks},ensure_ascii=False,indent=2),encoding='utf-8')

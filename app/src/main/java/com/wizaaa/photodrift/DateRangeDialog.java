@@ -20,7 +20,7 @@ final class DateRangeDialog {
     static void show(Activity activity,BiConsumer<Long,Long> selected){
         Calendar end=Calendar.getInstance();midnight(end);Calendar start=(Calendar)end.clone();start.set(Calendar.DAY_OF_MONTH,1);
         java.util.function.IntUnaryOperator dp=n->Math.round(n*activity.getResources().getDisplayMetrics().density);
-        Dialog dialog=new Dialog(activity);LinearLayout body=new LinearLayout(activity);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp.applyAsInt(24),dp.applyAsInt(24),dp.applyAsInt(24),dp.applyAsInt(20));
+        Dialog dialog=PhotoSheet.create(activity);LinearLayout body=new LinearLayout(activity);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp.applyAsInt(24),dp.applyAsInt(24),dp.applyAsInt(24),dp.applyAsInt(20));
         TextView title=text(activity,"按时间整理",20);body.addView(title);
         DateFormat format=DateFormat.getDateInstance(DateFormat.MEDIUM,Locale.getDefault());
         for(int i=0;i<2;i++){

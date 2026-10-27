@@ -16,7 +16,7 @@ import android.widget.TextView;
 
 final class AppearanceDialog {
     static void show(Activity activity) {
-        Dialog dialog=new Dialog(activity);
+        Dialog dialog=PhotoSheet.create(activity);
         java.util.function.IntUnaryOperator dp=n->Math.round(n*activity.getResources().getDisplayMetrics().density);
         android.graphics.Rect bounds=activity.getWindowManager().getCurrentWindowMetrics().getBounds();
         boolean landscape=bounds.width()>bounds.height();int columns=landscape?5:3;

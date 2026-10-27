@@ -32,6 +32,7 @@ public final class PhotoViewerActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        PageMotion.configure(this,true);
         uri = getIntent().getData();
         if (uri == null) { finish(); return; }
         restoredZoom = state == null ? null : state.getBundle("transform");
@@ -40,6 +41,7 @@ public final class PhotoViewerActivity extends Activity {
         photo = new ZoomPhotoView(this);
         photo.setId(R.id.photo_zoom);
         photo.setContentDescription(getIntent().getStringExtra("photo_name"));
+        Bitmap immediate=ViewerPreview.take(uri);if(immediate!=null)photo.setBitmap(immediate);
         root.addView(photo, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
@@ -63,7 +65,7 @@ public final class PhotoViewerActivity extends Activity {
         setContentView(root);
         getWindow().getInsetsController().setSystemBarsAppearance(0,
                 WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
-        loader.execute(this::loadPhoto);
+        loader.execute(()->loadPhoto(immediate!=null));
     }
 
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -92,12 +94,12 @@ public final class PhotoViewerActivity extends Activity {
         });
     }
 
-    private void loadPhoto() {
-        boolean previewLoaded = false;
-        try {
+    private void loadPhoto(boolean hasPreview) {
+        boolean previewLoaded = hasPreview;
+        try { if(!hasPreview){
             publish(getContentResolver().loadThumbnail(uri, new Size(1200, 1200), null));
             previewLoaded = true;
-        } catch (Exception | OutOfMemoryError ignored) { }
+        }} catch (Exception | OutOfMemoryError ignored) { }
         try {
             Bitmap decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), uri), (decoder, info, source) -> {
                 Size size = info.getSize();

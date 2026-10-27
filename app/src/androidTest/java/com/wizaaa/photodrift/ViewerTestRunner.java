@@ -35,6 +35,7 @@ public final class ViewerTestRunner extends Instrumentation {
     private boolean stageSuite;
     private boolean reviewSuite;
     private boolean reviewNavigationSuite;
+    private boolean transitionSuite;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -50,10 +51,12 @@ public final class ViewerTestRunner extends Instrumentation {
         stageSuite = arguments != null && "stage".equals(arguments.getString("suite"));
         reviewSuite = arguments != null && "review".equals(arguments.getString("suite"));
         reviewNavigationSuite = arguments != null && "review_navigation".equals(arguments.getString("suite"));
+        transitionSuite = arguments != null && "transitions".equals(arguments.getString("suite"));
         start();
     }
 
     @Override public void onStart() {
+        if(transitionSuite){TransitionChecks.run(this);return;}
         if (swipeSuite) { SwipeCardChecks.run(this); return; }
         if (navigationSuite) { NavigationChecks.run(this); return; }
         if (handoffSuite) { HandoffChecks.run(this); return; }

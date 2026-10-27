@@ -1,0 +1,86 @@
+package com.wizaaa.photodrift;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.widget.TextView;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** Actual attached controls, held image decoders and mode reversal; no production test flags. */
+final class TransitionChecks {
+    private final Instrumentation test;private MainActivity activity;private int checks;
+    private TransitionChecks(Instrumentation test){this.test=test;}
+    static void run(Instrumentation test){new TransitionChecks(test).run();}
+    private void run(){Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;CountDownLatch release=new CountDownLatch(1);
+        try{
+            activity=(MainActivity)test.startActivitySync(new Intent(test.getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            await(()->!flag("busy")&&((List<?>)get("photos")).size()>=3,"library loaded");
+            test.runOnMainSync(()->{try{field("favoritesMode").setBoolean(activity,false);field("trashMode").setBoolean(activity,false);field("current").setInt(activity,0);call("render");}catch(Exception e){throw new RuntimeException(e);}});
+            await(()->flag("photoAvailable"),"photo displayed");SystemClock.sleep(500);
+            ToolCapsule tools=(ToolCapsule)((View)get("overviewButton")).getParent();View last=tools.getChildAt(3);int[] original=new int[2];test.runOnMainSync(()->last.getLocationOnScreen(original));
+            int[] layouts={0};ViewTreeObserver.OnGlobalLayoutListener observer=()->layouts[0]++;
+            test.runOnMainSync(()->activity.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(observer));
+            test.runOnMainSync(()->tools.setMode(1));SystemClock.sleep(65);float[] edge={0,0};
+            test.runOnMainSync(()->{edge[0]=tools.visualLeft();tools.setMode(0);edge[1]=tools.visualLeft();});
+            require(Math.abs(edge[0]-edge[1])<1,"capsule reversal starts at its current visual edge");SystemClock.sleep(600);
+            test.runOnMainSync(()->activity.getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(observer));
+            require(layouts[0]==0,"capsule springs cause no layout traversal");
+            int[] settled=new int[2];test.runOnMainSync(()->last.getLocationOnScreen(settled));require(original[0]==settled[0]&&original[1]==settled[1],"rightmost action remains anchored");
+            for(int i=0;i<tools.getChildCount();i++)require(tools.getChildAt(i).getWidth()>=dp(48)&&tools.getChildAt(i).getHeight()>=dp(48),"permanent slot retains 48dp target");
+            test.runOnMainSync(()->{MotionEvent event=MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,dp(12),dp(24),0);tools.dispatchTouchEvent(event);event.recycle();});SystemClock.sleep(350);
+            require(Math.abs(number(tools,"compression"))<.01f,"empty capsule slot cannot leave a stuck press");
+            HeaderIconButton icon=(HeaderIconButton)tools.getChildAt(1);test.runOnMainSync(()->icon.setIcon(R.drawable.ic_back));SystemClock.sleep(45);
+            float[] mix={0,0};test.runOnMainSync(()->{try{mix[0]=number(icon,"blend");icon.setIcon(R.drawable.ic_favorite);mix[1]=number(icon,"blend");}catch(Exception e){throw new RuntimeException(e);}});
+            require(Math.abs(mix[1]-(1-mix[0]))<.02f,"icon reversal preserves its visible blend");
+            test.runOnMainSync(()->icon.setPressed(true));SystemClock.sleep(100);
+            require(icon.getScaleX()==1&&icon.getScaleY()==1&&number(icon,"glyphScale")<.98f,"only the glyph compresses, not the touch area");test.runOnMainSync(()->icon.setPressed(false));SystemClock.sleep(350);
+            @SuppressWarnings("unchecked") List<Photo> photos=(List<Photo>)get("photos");Photo favorite=photos.get(1),trash=photos.get(2);
+            test.runOnMainSync(()->{try{for(Photo p:photos){p.status=1;p.pending=false;}favorite.status=2;trash.status=4;call("invalidatePhotoSummary");call("render");}catch(Exception e){throw new RuntimeException(e);}});await(()->flag("photoAvailable"),"review image ready");
+            ExecutorService images=(ExecutorService)get("images");CountDownLatch blocked=new CountDownLatch(2);
+            for(int i=0;i<2;i++)images.execute(()->{blocked.countDown();try{release.await(10,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}});
+            require(blocked.await(5,TimeUnit.SECONDS),"both image decoders are deliberately held");
+            test.runOnMainSync(()->{try{((android.util.LruCache<?,?>)get("thumbnails")).evictAll();call("toggleFavorites");}catch(Exception e){throw new RuntimeException(e);}});
+            Object held=get("pageGhost");require(held!=null&&flag("pageChanging")&&!flag("photoAvailable"),"cold mode retains the outgoing visible photo");
+            @SuppressWarnings("unchecked") List<PhotoActionButton> buttons=(List<PhotoActionButton>)get("actionButtons");
+            require(buttons.stream().filter(b->"取消收藏".contentEquals(b.getContentDescription())).noneMatch(View::isEnabled),"cold target cannot be modified through favorite actions");
+            test.runOnMainSync(()->{try{call("toggleTrash");}catch(Exception e){throw new RuntimeException(e);}});
+            require(held==get("pageGhost"),"rapid cold mode reversal retains the same outgoing photo");
+            release.countDown();await(()->!flag("pageChanging")&&flag("photoAvailable"),"latest mode became visible");
+            require(flag("trashMode")&&((Photo)invoke("currentPhoto")).id==trash.id,"stale favorite decode cannot replace the final trash photo");
+            test.runOnMainSync(()->{try{call("toggleTrash");}catch(Exception e){throw new RuntimeException(e);}});await(()->!flag("pageChanging")&&flag("photoAvailable"),"returned to review");
+            int generation=(int)get("imageGeneration");Object bitmap=get("displayedImage");
+            Instrumentation.ActivityMonitor viewer=test.addMonitor(PhotoViewerActivity.class.getName(),null,false);
+            test.runOnMainSync(()->{try{call("openDetails");}catch(Exception e){throw new RuntimeException(e);}});Activity opened=test.waitForMonitorWithTimeout(viewer,5000);require(opened!=null,"detail opens from a ready review image");test.removeMonitor(viewer);test.runOnMainSync(opened::finish);SystemClock.sleep(450);
+            require(bitmap==get("displayedImage")&&generation==(int)get("imageGeneration"),"returning from details preserves the clear image and generation");
+            Dialog[] dialog={null};View[] host={null};test.runOnMainSync(()->{dialog[0]=PhotoSheet.create(activity);TextView first=new TextView(activity);first.setText("Menu");PhotoSheet.show(activity,dialog[0],first,dp(240));host[0]=(View)first.getParent();});SystemClock.sleep(300);int windowHeight=dialog[0].getWindow().getAttributes().height;
+            test.runOnMainSync(()->{require(dialog[0]==PhotoSheet.create(activity),"menu subpage reuses the same dialog");TextView second=new TextView(activity);second.setText("Settings");PhotoSheet.show(activity,dialog[0],second,dp(400));});SystemClock.sleep(70);
+            require(windowHeight==dialog[0].getWindow().getAttributes().height,"sheet morph keeps window geometry and scrim stable");SystemClock.sleep(300);
+            require(((ViewGroup)host[0]).getChildCount()==1,"completed sheet transition removes outgoing content");test.runOnMainSync(dialog[0]::dismiss);
+            result.putString("stream",checks+" transition checks passed; anchored capsule; zero spring layouts; reversible glyph; cold decode cancellation; detail cache; one sheet window\n");code=Activity.RESULT_OK;
+        }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
+        finally{release.countDown();if(activity!=null)test.runOnMainSync(activity::finish);}
+        test.finish(code,result);
+    }
+    private void require(boolean value,String message){if(!value)throw new AssertionError(message);checks++;}
+    private Object get(String name)throws Exception{return field(name).get(activity);}
+    private boolean flag(String name)throws Exception{return field(name).getBoolean(activity);}
+    private static Field field(String name)throws Exception{Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f;}
+    private static float number(Object object,String name)throws Exception{Field f=object.getClass().getDeclaredField(name);f.setAccessible(true);return f.getFloat(object);}
+    private Object invoke(String name)throws Exception{Method m=MainActivity.class.getDeclaredMethod(name);m.setAccessible(true);return m.invoke(activity);}
+    private void call(String name)throws Exception{invoke(name);}
+    private int dp(float value){return Math.round(value*test.getTargetContext().getResources().getDisplayMetrics().density);}
+    private interface Condition{boolean ready()throws Exception;}
+    private void await(Condition condition,String message)throws Exception{long end=SystemClock.uptimeMillis()+12000;while(SystemClock.uptimeMillis()<end){boolean[] ready={false};Throwable[] error={null};test.runOnMainSync(()->{try{ready[0]=condition.ready();}catch(Throwable e){error[0]=e;}});if(error[0]!=null)throw new RuntimeException(error[0]);if(ready[0])return;SystemClock.sleep(30);}throw new AssertionError(message);}
+}
