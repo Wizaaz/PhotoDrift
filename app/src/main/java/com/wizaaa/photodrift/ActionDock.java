@@ -19,6 +19,8 @@ final class ActionDock extends LinearLayout {
     private final float density;
     private float center,energy,targetCenter;
     private int tint;
+    private boolean compactActions;
+    private String caption="";
     private ValueAnimator colorMotion;
     private final SpringAnimation slide,breathe;
     private static final FloatPropertyCompat<ActionDock> CENTER=new FloatPropertyCompat<>("selectionCenter"){
@@ -31,16 +33,18 @@ final class ActionDock extends LinearLayout {
     };
     ActionDock(Context context){
         super(context);density=getResources().getDisplayMetrics().density;tint=AppAppearance.onSurface(context);
-        setOrientation(HORIZONTAL);setGravity(Gravity.CENTER);setPadding(dp(8),dp(6),dp(8),dp(6));
-        setBackground(new FloatingSurface(context,32));setClipToOutline(true);setWillNotDraw(false);
+        setOrientation(HORIZONTAL);setGravity(Gravity.CENTER);setPadding(dp(4),dp(20),dp(4),dp(4));
+        setClipChildren(false);setClipToPadding(false);setWillNotDraw(false);
         slide=new SpringAnimation(this,CENTER).setSpring(new SpringForce().setStiffness(520).setDampingRatio(.82f));
         breathe=new SpringAnimation(this,ENERGY).setSpring(new SpringForce().setStiffness(560).setDampingRatio(.88f));
     }
+    void setCompactActions(boolean value){compactActions=value;invalidate();}
     void feedback(String direction,float progress){
         PhotoActionButton target=null;
         for(int i=0;i<getChildCount();i++){PhotoActionButton item=(PhotoActionButton)getChildAt(i);if(item.direction.equals(direction)&&item.isEnabled())target=item;}
         if(target==null)progress=0;
         if(target!=null&&progress>0){
+            caption=target.getContentDescription().toString();
             float next=target.getLeft()+target.getWidth()/2f;
             if(energy<.015f){slide.cancel();center=next;}
             targetCenter=next;int color=target.actionTint();
@@ -59,14 +63,17 @@ final class ActionDock extends LinearLayout {
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);float amount=Math.max(0,Math.min(1.12f,energy));if(amount<.002f)return;
         float stretch=Math.min(dp(14),Math.abs(targetCenter-center)*.22f);
-        float half=dp(25)+stretch,cy=getHeight()/2f,h=dp(22)*(1+(amount-1)*.06f);
+        float half=dp(compactActions?31:25)+stretch,cy=(getHeight()+getPaddingTop()-getPaddingBottom())/2f,h=dp(compactActions?31:22)*(1+(amount-1)*.06f);
         selection.set(center-half,cy-h,center+half,cy+h);
         paint.setStyle(Paint.Style.FILL);paint.setColor(tint);paint.setAlpha(Math.round(Math.min(1,amount)*35));
         canvas.drawRoundRect(selection,dp(23),dp(23),paint);
         paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density*.65f);paint.setAlpha(Math.round(Math.min(1,amount)*72));
         canvas.drawRoundRect(selection,dp(23),dp(23),paint);
-        paint.setColor(Color.WHITE);paint.setAlpha(Math.round(Math.min(1,amount)*24));
-        canvas.drawArc(selection,205,130,false,paint);
+        if(compactActions){
+            paint.setStyle(Paint.Style.FILL);paint.setColor(getContext().getColor(R.color.ink));
+            paint.setAlpha(Math.round(Math.min(1,amount)*255));paint.setTextSize(dp(12));paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(caption,Math.max(dp(26),Math.min(getWidth()-dp(26),center)),dp(13),paint);
+        }
     }
     @Override protected void onDetachedFromWindow(){slide.cancel();breathe.cancel();if(colorMotion!=null)colorMotion.cancel();super.onDetachedFromWindow();}
     private int dp(float value){return Math.round(value*density);}

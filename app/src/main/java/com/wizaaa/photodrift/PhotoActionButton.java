@@ -28,22 +28,29 @@ final class PhotoActionButton extends LinearLayout {
     PhotoActionButton(Context context){this(context,R.drawable.ic_next_photo,"下一张",AppAppearance.onSurface(context),"up",true);}
 
     PhotoActionButton(Context context,int drawable,String caption,int tint,String direction,boolean compact){
-        super(context);this.tint=tint;this.direction=direction;this.compact=compact;
+        super(context);this.tint=compact?AppAppearance.accent(context):tint;this.direction=direction;this.compact=compact;
         density=getResources().getDisplayMetrics().density;
-        int content=tint;
+        boolean decision=compact&&("left".equals(direction)||"right".equals(direction));
+        int content=compact&&!decision?context.getColor(R.color.ink):tint;
         setOrientation(HORIZONTAL);setGravity(Gravity.CENTER);setClickable(true);setFocusable(true);setPadding(dp(10),0,dp(10),0);
         setContentDescription(caption);setTooltipText(caption);
         float radius=dp(18);
         GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(radius);
         if(compact){
-            GradientDrawable circle=new GradientDrawable();circle.setShape(GradientDrawable.OVAL);circle.setColor(Color.WHITE);
+            GradientDrawable circle=new GradientDrawable();circle.setCornerRadius(dp(decision?28:24));
+            circle.setColor(decision?AppAppearance.surface(context):context.getColor(R.color.control_surface));
+            circle.setStroke(dp(1),decision?AppAppearance.edge(context):(context.getColor(R.color.ink)&0xFFFFFF)|0x26000000);
             android.graphics.drawable.LayerDrawable centered=new android.graphics.drawable.LayerDrawable(new Drawable[]{circle});
-            centered.setLayerSize(0,dp(46),dp(46));centered.setLayerGravity(0,Gravity.CENTER);
-            setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),null,centered));
+            centered.setLayerSize(0,dp(decision?56:44),dp(decision?56:44));centered.setLayerGravity(0,Gravity.CENTER);
+            setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x22000000),centered,centered.getConstantState().newDrawable()));
         }
-        else setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x18000000),null,mask));
+        else {
+            GradientDrawable fill=new GradientDrawable();fill.setColor(AppAppearance.surface(context));fill.setCornerRadius(dp(26));
+            fill.setStroke(dp(1),AppAppearance.edge(context));
+            setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x22000000),fill,mask));
+        }
         icon=new ImageView(context);icon.setImageResource(drawable);icon.setImageTintList(ColorStateList.valueOf(content));
-        int iconSize=dp(compact&&("left".equals(direction)||"right".equals(direction))?26:24);
+        int iconSize=dp(decision?26:22);
         icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(icon,new LayoutParams(iconSize,iconSize));
         String text=caption.equals("返回整理")?"返回":caption.equals("撤回这张")?"撤回":caption;
         if(caption.matches("回收\\d+张"))text=caption.substring(0,caption.length()-1);

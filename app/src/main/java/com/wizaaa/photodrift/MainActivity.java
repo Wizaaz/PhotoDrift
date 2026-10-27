@@ -52,6 +52,9 @@ public final class MainActivity extends Activity {
     private final DateFormat photoDate = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.CHINA);
     private final List<Photo> photos = new ArrayList<>();
     private PhotoSummary photoSummary;
+    private String reviewAlbumId,reviewAlbumName;
+    private int scopeTotal,scopeReviewed;
+    private TextView scopeLabel;
     private PhotoDatabase database;
     private FrameLayout root;
     private LinearLayout metadata;
@@ -111,6 +114,8 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         database = new PhotoDatabase(this);
+        reviewAlbumId=getPreferences(MODE_PRIVATE).getString("review_album_id",null);
+        reviewAlbumName=getPreferences(MODE_PRIVATE).getString("review_album_name",null);
         if (state != null) {
             pendingTrashIds = state.getLongArray("pendingTrashIds");
             if (pendingTrashIds == null) pendingTrashIds = new long[0];
@@ -208,13 +213,19 @@ public final class MainActivity extends Activity {
             root.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         setContentView(root);
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(20),0,dp(20),0);
-        root.addView(header,new FrameLayout.LayoutParams(-1,dp(56),Gravity.TOP));
-        counter=label("读取照片中…",14,WHITE,true);counter.setId(R.id.review_progress);
+        boolean largeHeader=getResources().getConfiguration().fontScale>1.3f;
+        LinearLayout header=new LinearLayout(this);header.setOrientation(largeHeader?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        header.setGravity(largeHeader?Gravity.END:Gravity.CENTER_VERTICAL);header.setPadding(dp(20),0,dp(20),0);
+        root.addView(header,new FrameLayout.LayoutParams(-1,headerHeight(),Gravity.TOP));
+        counter=label("读取照片中…",largeHeader?14:18,WHITE,true);counter.setId(R.id.review_progress);
         counter.setPadding(dp(4),0,dp(4),0);counter.setSingleLine(true);counter.setEllipsize(android.text.TextUtils.TruncateAt.END);counter.setFontFeatureSettings("tnum");
-        counter.setMaxWidth(Math.max(dp(92),Math.min(dp(200),getWindowManager().getCurrentWindowMetrics().getBounds().width()-dp(196))));
-        LinearLayout.LayoutParams progressLp=new LinearLayout.LayoutParams(0,dp(40),1);progressLp.setMarginEnd(dp(12));
-        header.addView(counter,progressLp);
+        counter.setMaxWidth(largeHeader?getWindowManager().getCurrentWindowMetrics().getBounds().width()-dp(40):Math.max(dp(92),Math.min(dp(200),getWindowManager().getCurrentWindowMetrics().getBounds().width()-dp(196))));
+        LinearLayout.LayoutParams progressLp=new LinearLayout.LayoutParams(largeHeader?-1:0,largeHeader?-2:-1,largeHeader?0:1);if(!largeHeader)progressLp.setMarginEnd(dp(12));
+        LinearLayout progressGroup=new LinearLayout(this);progressGroup.setOrientation(LinearLayout.VERTICAL);progressGroup.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(progressGroup,progressLp);
+        progressGroup.addView(counter,new LinearLayout.LayoutParams(-1,largeHeader?-2:dp(28)));
+        scopeLabel=label("",12,MUTED,false);scopeLabel.setSingleLine(true);scopeLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);scopeLabel.setPadding(dp(4),0,0,0);
+        progressGroup.addView(scopeLabel,new LinearLayout.LayoutParams(-1,-2));scopeLabel.setVisibility(View.GONE);
         overviewButton=iconButton(R.drawable.ic_grid,"总览",MINT,Color.TRANSPARENT,48);
         overviewButton.setId(R.id.open_overview);overviewButton.setOnClickListener(v->openOverview());
         overviewButton.setVisibility(View.GONE);
@@ -300,7 +311,7 @@ public final class MainActivity extends Activity {
         metadata=new LinearLayout(this);metadata.setOrientation(largeText?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         metadata.setGravity(Gravity.CENTER_VERTICAL);metadata.setTranslationZ(dp(2));
         deck.addView(metadata,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-        detail=label("",14,WHITE,false);detail.setId(R.id.photo_date);detail.setSingleLine(true);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);detail.setMinHeight(dp(28));
+        detail=label("",15,WHITE,true);detail.setId(R.id.photo_date);detail.setSingleLine(true);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);detail.setMinHeight(dp(28));
         metadata.addView(detail,new LinearLayout.LayoutParams(largeText?-1:0,-2,largeText?0:1));
         albumDetail=label("",12,MUTED,false);albumDetail.setId(R.id.photo_album);albumDetail.setSingleLine(true);albumDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if(!largeText){albumDetail.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);albumDetail.setMaxWidth(dp(88));}
@@ -309,19 +320,20 @@ public final class MainActivity extends Activity {
         updateMediaAccess();
         actions=new ActionDock(this);
         FrameLayout actionBar=new FrameLayout(this);actionBar.setClipChildren(false);actionBar.setClipToPadding(false);
-        actionBar.addView(actions,new FrameLayout.LayoutParams(dp(304),actionHeight()+dp(12),Gravity.CENTER));
+        actionBar.addView(actions,new FrameLayout.LayoutParams(dp(312),actionHeight()+dp(24),Gravity.CENTER));
         actionBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
-            int width=Math.max(1,Math.min(dp(304),r-l-dp(32)));
+            int width=Math.max(1,Math.min(dp(312),r-l-dp(32)));
             FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)actions.getLayoutParams();
             if(lp.width!=width){lp.width=width;actions.setLayoutParams(lp);}
         });
-        root.addView(actionBar,new FrameLayout.LayoutParams(-1,actionHeight()+dp(32),Gravity.BOTTOM));renderActions();
+        root.addView(actionBar,new FrameLayout.LayoutParams(-1,actionHeight()+dp(48),Gravity.BOTTOM));renderActions();
         if(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE){
             deck.removeView(metadata);
             FrameLayout.LayoutParams dockLp=(FrameLayout.LayoutParams)actions.getLayoutParams();dockLp.gravity=Gravity.CENTER_VERTICAL|Gravity.END;dockLp.setMarginEnd(dp(20));actions.setLayoutParams(dockLp);
-            metadata.setPadding(dp(12),dp(4),dp(12),dp(4));metadata.setBackground(new FloatingSurface(this,20));
-            detail.setTextColor(MINT);albumDetail.setTextColor(MINT);
-            FrameLayout.LayoutParams caption=new FrameLayout.LayoutParams(dp(304),-2,Gravity.BOTTOM|Gravity.START);caption.setMarginStart(dp(20));caption.bottomMargin=dp(22);root.addView(metadata,caption);
+            metadata.setOrientation(LinearLayout.VERTICAL);metadata.setGravity(Gravity.START);metadata.setPadding(dp(12),dp(4),dp(12),dp(4));
+            detail.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));albumDetail.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+            albumDetail.setMaxWidth(dp(288));albumDetail.setGravity(Gravity.START);albumDetail.setSingleLine(false);albumDetail.setMaxLines(2);
+            FrameLayout.LayoutParams caption=new FrameLayout.LayoutParams(dp(312),-2,Gravity.CENTER_VERTICAL|Gravity.END);caption.setMarginEnd(dp(20));root.addView(metadata,caption);
         }
     }
 
@@ -343,7 +355,8 @@ public final class MainActivity extends Activity {
         if (busy || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
         PhotoMenu.show(this, anchor, MediaStore.canManageMedia(this), action -> {
             if (action == 4) AppearanceDialog.show(this);
-            else if(action==5){if(hasAccess())DateRangeDialog.show(this,(start,end)->scan(new ReviewSelection(start,end)));else requestAccess();}
+            else if(action==6){if(hasAccess())AlbumDialog.show(this,photos,reviewAlbumId,this::selectAlbum);else requestAccess();}
+            else if(action==5){if(hasAccess())DateRangeDialog.show(this,(start,end)->{setAlbumScope(null);scan(new ReviewSelection(start,end));});else requestAccess();}
             else if (action == 3) requestMediaAccess();
             else if (action == 2) choosePhotos();
             else if (!hasAccess()) requestAccess();
@@ -351,9 +364,23 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void setAlbumScope(AlbumGroups.Album album){
+        reviewAlbumId=album==null?null:album.id;reviewAlbumName=album==null?null:album.name;
+        getPreferences(MODE_PRIVATE).edit().putString("review_album_id",reviewAlbumId).putString("review_album_name",reviewAlbumName).apply();invalidatePhotoSummary();
+    }
+
+    private void selectAlbum(AlbumGroups.Album album){
+        setAlbumScope(album);favoritesMode=false;trashMode=false;current=-1;
+        scan(album==null?null:new ReviewSelection(album.ids));
+    }
+
+    private boolean inReviewScope(Photo photo){return reviewAlbumId==null||reviewAlbumId.equals(photo.albumId);}
+
+    private int headerHeight(){return dp(getResources().getConfiguration().fontScale>1.3f?124:56);}
+
     private int actionHeight(){
         float scale=getResources().getConfiguration().fontScale;
-        return dp(scale>1.3f?Math.max(52,14*scale*2.5f+4):52);
+        return dp(scale>1.3f?Math.max(64,14*scale*2.5f+4):64);
     }
 
     private void action(String text, int background, int foreground, Runnable run) {
@@ -369,8 +396,9 @@ public final class MainActivity extends Activity {
         PhotoActionButton button=new PhotoActionButton(this,icon,text,tint,direction,compact);
         button.setOnClickListener(v -> {if(!busy&&!canvas.isTransitioning()&&pendingTrashIds.length==0)run.run();});
         actionButtons.add(button);
-        float weight=compact?.7f:(text.equals("取消收藏")||text.contains("回收")||text.equals("选择照片")?1.8f:1f);
+        float weight=compact?(direction.equals("left")||direction.equals("right")?1.1f:.8f):(text.equals("取消收藏")||text.contains("回收")||text.equals("选择照片")?1.8f:1f);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,actionHeight(),weight);
+        if(!compact){lp.setMarginStart(dp(4));lp.setMarginEnd(dp(4));}
         actions.addView(button,lp);updateActionEnabled(button);
     }
 
@@ -405,7 +433,7 @@ public final class MainActivity extends Activity {
             for (PhotoActionButton button : actionButtons) updateActionEnabled(button);
             return;
         }
-        clearActions(); actionMode = mode; actionBatchLarge = large;
+        clearActions(); actionMode = mode; actionBatchLarge = large;actions.setCompactActions(mode==0);
         if (trashMode) {
             action("撤回这张", SURFACE, WHITE, () -> updateCurrent(SwipeDecision.restoredStatus(currentPhoto().status)));
             action("下一张", SURFACE, WHITE, () -> canvas.animateAction("up"));
@@ -468,7 +496,7 @@ public final class MainActivity extends Activity {
             }catch(Exception ignored){/* Unsupported/cloud providers are not silently copied into the library. */}
             runOnUiThread(()->{if(isDestroyed())return;pendingSelectionUris.clear();busy=false;
                 if(ids.isEmpty())Toast.makeText(this,"未找到可读取的本机照片",Toast.LENGTH_SHORT).show();
-                else scan(new ReviewSelection(ids));
+                else {setAlbumScope(null);scan(new ReviewSelection(ids));}
             });
         });
     }
@@ -486,14 +514,14 @@ public final class MainActivity extends Activity {
             int added=0;
             String[] columns = {MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
                     MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.DATE_TAKEN,
-                    MediaStore.Images.Media.DATE_ADDED};
+                    MediaStore.Images.Media.DATE_ADDED,MediaStore.Images.Media.BUCKET_ID};
             try (Cursor cursor = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                     columns, null, null, MediaStore.Images.Media.DATE_ADDED + " DESC")) {
                 if (cursor != null) {
                     while (cursor.moveToNext()) {
                         long date = cursor.getLong(3);
                         if (date <= 0) date = cursor.getLong(4) * 1000;
-                        found.add(new Photo(cursor.getLong(0), cursor.getString(1), cursor.getString(2), date));
+                        found.add(new Photo(cursor.getLong(0), cursor.getString(1), cursor.getString(2), date,cursor.getString(5)));
                     }
                 }
                 database.merge(found);
@@ -520,7 +548,7 @@ public final class MainActivity extends Activity {
                 invalidatePhotoSummary();
                 long savedId = getPreferences(MODE_PRIVATE).getLong("current_photo", previousId);
                 current = indexOf(savedId);
-                if (current < 0 || !photos.get(current).pending || photos.get(current).status == 3 || SwipeDecision.queued(photos.get(current).status)) current = nextPending(-1);
+                if (current < 0 || !inReviewScope(photos.get(current)) || !photos.get(current).pending || photos.get(current).status == 3 || SwipeDecision.queued(photos.get(current).status)) current = nextPending(-1);
                 if(selection!=null&&selectedCount>0){favoritesMode=false;trashMode=false;current=nextPending(-1);}
                 favoriteIndex = Math.min(favoriteIndex, Math.max(0, favoritePhotos().size() - 1));
                 trashIndex = Math.min(trashIndex, Math.max(0, queuedPhotos().size() - 1));
@@ -541,7 +569,7 @@ public final class MainActivity extends Activity {
         for (int step = 1; step <= photos.size()-(after>=0?1:0); step++) {
             int i = (after + step) % photos.size();
             Photo photo=photos.get(i);
-            if (photo.pending&&photo.status!=3&&!SwipeDecision.queued(photo.status)) return i;
+            if (inReviewScope(photo)&&photo.pending&&photo.status!=3&&!SwipeDecision.queued(photo.status)) return i;
         }
         return -1;
     }
@@ -563,7 +591,7 @@ public final class MainActivity extends Activity {
             int next = current >= 0 ? nextReview(current) : -1;
             if (next >= 0) nextPreview = photos.get(next);
             for (int i = (current < 0 ? photos.size() : current) - 1; i >= 0; i--) {
-                if (photos.get(i).status != 3 && !SwipeDecision.queued(photos.get(i).status)) { previousPreview = photos.get(i); break; }
+                if (inReviewScope(photos.get(i))&&photos.get(i).status != 3 && !SwipeDecision.queued(photos.get(i).status)) { previousPreview = photos.get(i); break; }
             }
         }
         previousAvailable = previousPreview != null;
@@ -574,9 +602,9 @@ public final class MainActivity extends Activity {
         boolean captionInDeck=metadata==null||metadata.getParent()==deck;
         int metaHeight=captionInDeck?(metadata==null?dp(32):Math.max(dp(32),metadata.getMeasuredHeight())):0;
         boolean portrait=getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        int insetTop=portrait?dp(64):0,insetBottom=portrait?actionHeight()+dp(40):0;
+        int insetTop=headerHeight()+dp(portrait?16:8),insetBottom=portrait?actionHeight()+dp(56):dp(16);
         int contentHeight=Math.max(1,deck.getHeight()-insetTop-insetBottom);
-        int availableWidth = Math.max(1,deck.getWidth()-dp(32)), availableHeight = Math.max(1,contentHeight-metaHeight-dp(24));
+        int availableWidth = Math.max(1,deck.getWidth()-dp(portrait?32:368)), availableHeight = Math.max(1,contentHeight-metaHeight-dp(24));
         int width = availableWidth, height = availableHeight;
         if (bitmap != null) {
             float factor = Math.min(availableWidth / (float) bitmap.getWidth(), availableHeight / (float) bitmap.getHeight());
@@ -584,8 +612,9 @@ public final class MainActivity extends Activity {
         }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
         int top=insetTop+Math.max(dp(4),(contentHeight-height-metaHeight-(captionInDeck?dp(12):0))/2);
-        if (lp.width != width || lp.height != height || lp.topMargin!=top || lp.gravity!=(Gravity.TOP|Gravity.CENTER_HORIZONTAL)) {
-            lp.width = width; lp.height = height; lp.gravity = Gravity.TOP|Gravity.CENTER_HORIZONTAL;lp.topMargin=top;card.setLayoutParams(lp);
+        int gravity=Gravity.TOP|(portrait?Gravity.CENTER_HORIZONTAL:Gravity.START),start=portrait?0:dp(16)+(availableWidth-width)/2;
+        if (lp.width != width || lp.height != height || lp.topMargin!=top || lp.getMarginStart()!=start || lp.gravity!=gravity) {
+            lp.width = width; lp.height = height; lp.gravity = gravity;lp.topMargin=top;lp.setMarginStart(start);card.setLayoutParams(lp);
         }
         if(card==canvas)positionMetadata(width,top+height+dp(12));
     }
@@ -787,7 +816,11 @@ public final class MainActivity extends Activity {
 
     private void invalidatePhotoSummary() { photoSummary = null; }
     private PhotoSummary summary() {
-        if (photoSummary == null) photoSummary = new PhotoSummary(photos);
+        if (photoSummary == null) {
+            photoSummary = new PhotoSummary(photos);scopeTotal=0;scopeReviewed=0;
+            if(reviewAlbumId==null){scopeTotal=photos.size();scopeReviewed=photoSummary.reviewed;}
+            else for(Photo photo:photos)if(inReviewScope(photo)){scopeTotal++;if(!photo.pending)scopeReviewed++;}
+        }
         return photoSummary;
     }
 
@@ -827,7 +860,8 @@ public final class MainActivity extends Activity {
         renderActions();
         Photo photo = currentPhoto();
         photoAvailable = false;
-        int done = summary().reviewed;
+        summary();int done = scopeReviewed;
+        scopeLabel.setText(reviewAlbumName);scopeLabel.setVisibility(!favoritesMode&&!trashMode&&reviewAlbumName!=null?View.VISIBLE:View.GONE);
         favoritesButton.setContentDescription(favoritesMode ? "返回整理" : "收藏夹");
         favoritesButton.setTooltipText(favoritesMode ? "返回整理" : "收藏夹");
         favoritesButton.setImageResource(favoritesMode ? R.drawable.ic_back : R.drawable.ic_favorite);
@@ -835,10 +869,11 @@ public final class MainActivity extends Activity {
         trashButton.setTooltipText(trashMode ? "返回整理" : "待回收");
         trashButton.setImageResource(trashMode ? R.drawable.ic_back : R.drawable.ic_trash);
         int queuedCount = queuedPhotos().size();
+        counter.setTextSize(favoritesMode||trashMode||getResources().getConfiguration().fontScale>1.3f?14:18);
         trashCount.setText(queuedCount > 99 ? "99+" : Integer.toString(queuedCount));
         trashCount.setVisibility(!trashMode && queuedCount > 0 ? View.VISIBLE : View.GONE);
         counter.setText(trashMode ? "待回收 " + queuedPhotos().size() :
-                favoritesMode ? "收藏 " + favoritePhotos().size() : done + " / " + photos.size());
+                favoritesMode ? "收藏 " + favoritePhotos().size() : done + " / " + scopeTotal);
         imageGeneration++;
         if (photo == null) {
             displayedImage = null; image.setImageDrawable(null); canvas.setVisibility(View.INVISIBLE);backCard.setVisibility(View.INVISIBLE);
@@ -846,7 +881,7 @@ public final class MainActivity extends Activity {
             image.setVisibility(View.GONE);
             emptyMessage.setVisibility(View.VISIBLE);
             emptyMessage.setText(trashMode ? "没有待回收的照片" : favoritesMode ? "没有收藏的照片" :
-                    photos.isEmpty() ? "没有可访问的照片" : done == photos.size() ? "本轮已整理完成" : "已到最后一张");
+                    scopeTotal==0 ? "没有可访问的照片" : done == scopeTotal ? "本轮已整理完成" : "已到最后一张");
             detail.setText(""); albumDetail.setText("");
             if (!favoritesMode && !trashMode) getPreferences(MODE_PRIVATE).edit().putLong("current_photo", -1).apply();
             backdropDeferred = false;
@@ -918,7 +953,7 @@ public final class MainActivity extends Activity {
     private void previous() {
         int start = current < 0 ? photos.size() : current;
         for (int i = start - 1; i >= 0; i--) {
-            if (photos.get(i).status != 3 && !SwipeDecision.queued(photos.get(i).status)) { current = i; render(); return; }
+            if (inReviewScope(photos.get(i))&&photos.get(i).status != 3 && !SwipeDecision.queued(photos.get(i).status)) { current = i; render(); return; }
         }
         Toast.makeText(this, "已经是这一轮的第一张", Toast.LENGTH_SHORT).show();
         render();

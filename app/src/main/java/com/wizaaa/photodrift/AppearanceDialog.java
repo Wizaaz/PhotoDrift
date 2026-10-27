@@ -22,7 +22,7 @@ final class AppearanceDialog {
         boolean landscape=bounds.width()>bounds.height();int columns=landscape?5:3;
         LinearLayout content=new LinearLayout(activity);content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp.applyAsInt(24),dp.applyAsInt(24),dp.applyAsInt(24),dp.applyAsInt(8));
-        TextView title=text(activity,"外观",20);title.setPadding(0,0,0,dp.applyAsInt(12));content.addView(title);
+        TextView title=text(activity,"外观",22);title.setPadding(0,0,0,dp.applyAsInt(12));content.addView(title);
         RadioGroup modes=new RadioGroup(activity);String[] labels={"跟随系统","浅色","深色"};
         modes.setOrientation(landscape?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         for(int i=0;i<labels.length;i++){
@@ -75,13 +75,9 @@ final class AppearanceDialog {
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout footer=new LinearLayout(activity);footer.setPadding(dp.applyAsInt(24),dp.applyAsInt(8),dp.applyAsInt(24),dp.applyAsInt(20));
         footer.addView(done,new LinearLayout.LayoutParams(-1,-2));panel.addView(footer,new LinearLayout.LayoutParams(-1,-2));
-        RoundedFrame surface=new RoundedFrame(activity,28);surface.setBackgroundColor(activity.getColor(R.color.raised_surface));surface.setClipToOutline(true);surface.addView(panel);
-        dialog.setContentView(surface);dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();
-        android.graphics.Insets bars=activity.getWindowManager().getCurrentWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
-        int available=Math.max(dp.applyAsInt(180),bounds.height()-bars.top-bars.bottom-dp.applyAsInt(32));
         float fontScale=activity.getResources().getConfiguration().fontScale;
         int extraRows=Math.max(0,(count+columns-1)/columns-(9+columns-1)/columns);
-        dialog.getWindow().setLayout(Math.min(dp.applyAsInt(landscape?640:380),bounds.width()-bars.left-bars.right-dp.applyAsInt(40)),Math.min(available,dp.applyAsInt(Math.round(610+extraRows*80+Math.max(0,fontScale-1)*160))));
+        PhotoSheet.show(activity,dialog,panel,dp.applyAsInt(Math.round(610+extraRows*80+Math.max(0,fontScale-1)*160)));
     }
     private static TextView text(Activity activity,String value,int size){TextView view=new TextView(activity);view.setText(value);view.setTextSize(size);view.setTextColor(activity.getColor(R.color.ink));return view;}
 }
