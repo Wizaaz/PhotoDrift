@@ -125,7 +125,7 @@ public final class MainActivity extends Activity {
         }
         BG=getColor(R.color.canvas); SURFACE=getColor(R.color.control_surface);
         WHITE=getColor(R.color.ink); MUTED=getColor(R.color.secondary_ink);
-        MINT=AppAppearance.accent(this); CORAL=getColor(R.color.recycle);
+        MINT=AppAppearance.onSurface(this); CORAL=getColor(R.color.recycle);
         android.graphics.Rect window = getWindowManager().getCurrentWindowMetrics().getBounds();
         thumbnailSize = new Size(Math.max(1, window.width()), Math.max(1, window.height()));
         buildUi();
@@ -225,14 +225,14 @@ public final class MainActivity extends Activity {
         favoritesButton.setOnClickListener(v -> {if(!canvas.isTransitioning())toggleFavorites();});
         tools.addView(favoritesButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
         FrameLayout trashControl=new FrameLayout(this);tools.addView(trashControl,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        trashButton=iconButton(R.drawable.ic_trash,"待回收 0",CORAL,Color.TRANSPARENT,48);trashButton.setOnClickListener(v -> toggleTrash());
+        trashButton=iconButton(R.drawable.ic_trash,"待回收 0",MINT,Color.TRANSPARENT,48);trashButton.setOnClickListener(v -> toggleTrash());
         trashControl.addView(trashButton,new FrameLayout.LayoutParams(-1,-1));
         trashCount=label("",10,BG,true);trashCount.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,10);trashCount.setGravity(Gravity.CENTER);trashCount.setMinWidth(dp(15));
         trashCount.setPadding(dp(3),0,dp(3),0);trashCount.setBackground(shape(CORAL,8));
         trashCount.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams countLp=new FrameLayout.LayoutParams(-2,dp(15),Gravity.TOP|Gravity.END);countLp.topMargin=dp(3);countLp.setMarginEnd(dp(2));
         trashControl.addView(trashCount,countLp);
-        ImageButton more=iconButton(R.drawable.ic_more,"更多",MUTED,Color.TRANSPARENT,48);more.setOnClickListener(v -> showMenu(more));
+        ImageButton more=iconButton(R.drawable.ic_more,"更多",MINT,Color.TRANSPARENT,48);more.setOnClickListener(v -> showMenu(more));
         tools.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
         deck=new PhotoStage(this);((PhotoStage)deck).setForegroundCard(()->canvas);deck.setClipChildren(true);deck.setClipToPadding(true);
         root.addView(deck,0,new FrameLayout.LayoutParams(-1,-1));
@@ -320,6 +320,7 @@ public final class MainActivity extends Activity {
             deck.removeView(metadata);
             FrameLayout.LayoutParams dockLp=(FrameLayout.LayoutParams)actions.getLayoutParams();dockLp.gravity=Gravity.CENTER_VERTICAL|Gravity.END;dockLp.setMarginEnd(dp(20));actions.setLayoutParams(dockLp);
             metadata.setPadding(dp(12),dp(4),dp(12),dp(4));metadata.setBackground(new FloatingSurface(this,20));
+            detail.setTextColor(MINT);albumDetail.setTextColor(MINT);
             FrameLayout.LayoutParams caption=new FrameLayout.LayoutParams(dp(304),-2,Gravity.BOTTOM|Gravity.START);caption.setMarginStart(dp(20));caption.bottomMargin=dp(22);root.addView(metadata,caption);
         }
     }
@@ -332,7 +333,7 @@ public final class MainActivity extends Activity {
         button.setPadding(padding, padding, padding, padding);
         button.setContentDescription(caption);
         button.setTooltipText(caption);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf((WHITE & 0xFFFFFF)|0x18000000),
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf((MINT & 0xFFFFFF)|0x22000000),
                 shape(background, size / 2), shape(Color.WHITE, size / 2)));
         button.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(this, R.animator.button_press));
         return button;
@@ -364,7 +365,7 @@ public final class MainActivity extends Activity {
         else if(text.contains("返回"))icon=R.drawable.ic_back;
         boolean compact=text.equals("上一张")||text.equals("下一张")||text.equals("回收")||text.equals("收藏");
         String direction=text.equals("上一张")?"down":text.equals("下一张")?"up":text.equals("回收")?"right":text.equals("收藏")?"left":"";
-        int tint=text.contains("回收")?CORAL:MINT;
+        int tint=MINT;
         PhotoActionButton button=new PhotoActionButton(this,icon,text,tint,direction,compact);
         button.setOnClickListener(v -> {if(!busy&&!canvas.isTransitioning()&&pendingTrashIds.length==0)run.run();});
         actionButtons.add(button);

@@ -25,7 +25,7 @@ final class PhotoActionButton extends LinearLayout {
     private float lastProgress=-1;
     final String direction;
 
-    PhotoActionButton(Context context){this(context,R.drawable.ic_next,"下一张",context.getColor(R.color.ink),"up",true);}
+    PhotoActionButton(Context context){this(context,R.drawable.ic_next_photo,"下一张",AppAppearance.onSurface(context),"up",true);}
 
     PhotoActionButton(Context context,int drawable,String caption,int tint,String direction,boolean compact){
         super(context);this.tint=tint;this.direction=direction;this.compact=compact;

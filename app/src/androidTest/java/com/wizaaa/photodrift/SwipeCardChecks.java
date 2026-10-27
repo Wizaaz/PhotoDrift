@@ -39,7 +39,7 @@ final class SwipeCardChecks {
                     @Override public boolean canSwipe(String direction) { return !blockAll && (!blockRight || !"right".equals(direction)); }
                     @Override public String caption(String direction) { return direction; }
                     @Override public int color(String direction) { return ThemeTokens.TEXT; }
-                    @Override public int icon(String direction) { return R.drawable.ic_next; }
+                    @Override public int icon(String direction) { return R.drawable.ic_next_photo; }
                     @Override public void onDrag(String direction, float progress) { }
                     @Override public void onSwipe(String direction) { swipes++; }
                 });

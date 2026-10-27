@@ -30,7 +30,7 @@ final class ActionDock extends LinearLayout {
         @Override public void setValue(ActionDock dock,float value){dock.energy=value;dock.invalidate();}
     };
     ActionDock(Context context){
-        super(context);density=getResources().getDisplayMetrics().density;tint=AppAppearance.accent(context);
+        super(context);density=getResources().getDisplayMetrics().density;tint=AppAppearance.onSurface(context);
         setOrientation(HORIZONTAL);setGravity(Gravity.CENTER);setPadding(dp(8),dp(6),dp(8),dp(6));
         setBackground(new FloatingSurface(context,32));setClipToOutline(true);setWillNotDraw(false);
         slide=new SpringAnimation(this,CENTER).setSpring(new SpringForce().setStiffness(520).setDampingRatio(.82f));

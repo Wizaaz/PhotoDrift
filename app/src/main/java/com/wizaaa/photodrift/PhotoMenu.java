@@ -35,14 +35,14 @@ final class PhotoMenu {
             LinearLayout row = new LinearLayout(context);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp.applyAsInt(16), 0, dp.applyAsInt(8), 0);
-            row.setBackground(new RippleDrawable(ColorStateList.valueOf((context.getColor(R.color.ink)&0xFFFFFF)|0x18000000), null, shape(Color.WHITE, dp.applyAsInt(12))));
+            row.setBackground(new RippleDrawable(ColorStateList.valueOf((AppAppearance.onSurface(context)&0xFFFFFF)|0x22000000), null, shape(Color.WHITE, dp.applyAsInt(12))));
             TextView text = new TextView(context);
-            text.setText(labels[index]); text.setTextSize(15); text.setTextColor(context.getColor(R.color.ink));
+            text.setText(labels[index]); text.setTextSize(15); text.setTextColor(AppAppearance.onSurface(context));
             row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
             if (action == 3) {
                 CheckBox check = new CheckBox(context);
                 check.setChecked(mediaAccess); check.setClickable(false); check.setFocusable(false);
-                check.setButtonTintList(ColorStateList.valueOf(AppAppearance.accent(context)));
+                check.setButtonTintList(ColorStateList.valueOf(AppAppearance.onSurface(context)));
                 row.addView(check, new LinearLayout.LayoutParams(dp.applyAsInt(40), dp.applyAsInt(48)));
             }
             row.setOnClickListener(view -> { window.dismiss(); selected.accept(action); });
