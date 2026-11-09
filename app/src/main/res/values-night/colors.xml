@@ -2,8 +2,8 @@
     <color name="canvas">#000000</color>
     <color name="control_surface">#000000</color>
     <color name="header_controls">#000000</color>
-    <color name="dock_surface">#000000</color>
-    <color name="dock_lens">#1C1C1C</color>
+    <color name="dock_surface">#262626</color>
+    <color name="dock_lens">#323232</color>
     <color name="raised_surface">#1B1B1B</color>
     <color name="block_surface">#202020</color>
     <color name="sheet_surface">@color/control_surface</color>

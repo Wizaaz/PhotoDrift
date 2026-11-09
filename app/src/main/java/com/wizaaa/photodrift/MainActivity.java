@@ -803,7 +803,8 @@ public final class MainActivity extends Activity {
             return;
         }
         if(!bindPreview(direction))return;
-        backCard.animate().cancel();backCard.animate().setStartDelay(0);backCard.setVisibility(View.VISIBLE);backCard.setScaleX(1);backCard.setScaleY(1);
+        backCard.animate().cancel();backCard.animate().setStartDelay(0);backCard.setVisibility(View.VISIBLE);
+        setPreviewScale(.94f + .04f * progress);
         backCard.setRotation(0);backCard.setTranslationX(0);backCard.setAlpha(1);
         backCard.setTranslationY(previewOrigin(direction)+canvas.getTranslationY());
     }
@@ -816,16 +817,22 @@ public final class MainActivity extends Activity {
         backCard.animate().cancel();backCard.setVisibility(View.VISIBLE);backCard.setRotation(0);
         if(browsing){
             backCard.setTranslationY(previewOrigin(direction)+canvas.getTranslationY());
-            backCard.setTranslationX(0);backCard.setScaleX(1);backCard.setScaleY(1);backCard.setAlpha(1);
+            backCard.setTranslationX(0);setPreviewScale(.94f + .04f * dragProgress);backCard.setAlpha(1);
         }else{
-            backCard.setTranslationX(0);backCard.setTranslationY(dp(5));backCard.setScaleX(.96f);backCard.setScaleY(.96f);backCard.setAlpha(0);
+            backCard.setTranslationX(0);backCard.setTranslationY(dp(14));setPreviewScale(.93f);backCard.setAlpha(0);
         }
         if(duration==0||!android.animation.ValueAnimator.areAnimatorsEnabled()){
             backCard.setTranslationX(0);backCard.setTranslationY(0);backCard.setScaleX(1);backCard.setScaleY(1);backCard.setAlpha(1);return;
         }
         long delay=browsing?0:Math.min(40,duration/5);
-        backCard.animate().translationX(0).translationY(0).scaleX(1).scaleY(1).alpha(1).setStartDelay(delay)
+        backCard.springArrivalScale();
+        backCard.animate().translationX(0).translationY(0).alpha(1).setStartDelay(delay)
                 .setDuration(duration-delay).setInterpolator(browsing?easing:new android.view.animation.PathInterpolator(.2f,.86f,.3f,1)).withEndAction(null).start();
+    }
+
+    private void setPreviewScale(float scale) {
+        backCard.setScaleX(scale);
+        backCard.setScaleY(scale);
     }
 
     private Bitmap thumbnail(Photo photo) {
@@ -862,13 +869,22 @@ public final class MainActivity extends Activity {
         if (entering && bitmap != null) {
             // Keep the already-rendered incoming surface, rather than binding it to the outgoing card.
             backdropDeferred = true;
-            if (!(backImage.getDrawable() instanceof BitmapDrawable)
-                    || ((BitmapDrawable) backImage.getDrawable()).getBitmap() != bitmap) backImage.setImageBitmap(bitmap);
+            boolean prepared = backCard.getVisibility() == View.VISIBLE
+                    && backImage.getDrawable() instanceof BitmapDrawable drawable
+                    && drawable.getBitmap() == bitmap;
+            if (!prepared) backImage.setImageBitmap(bitmap);
             backImage.setVisibility(View.VISIBLE);
             fitCard(backCard, bitmap);
             backCard.animate().cancel();backCard.animate().setStartDelay(0);
             backCard.setVisibility(View.VISIBLE); backCard.setAlpha(1);
-            backCard.setScaleX(1); backCard.setScaleY(1); backCard.setTranslationX(0); backCard.setTranslationY(0);
+            backCard.setTranslationX(0); backCard.setTranslationY(0);
+            if (!prepared) {
+                backCard.revealInPlace();
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    setPreviewScale(.95f);
+                    backCard.springArrivalScale();
+                }
+            }
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) backCard.getLayoutParams();
             if (backCard.isLaidOut() && backCard.getWidth() == lp.width && backCard.getHeight() == lp.height) {
                 promotePreview();
@@ -903,7 +919,7 @@ public final class MainActivity extends Activity {
         retired.setVisibility(View.INVISIBLE);
         canvas = backCard; image = backImage;
         backCard = retired; backImage = retiredImage;
-        canvas.revealInPlace(); canvas.setTranslationZ(dp(1)); backCard.setTranslationZ(0);
+        canvas.adoptPreview(); canvas.setTranslationZ(dp(1)); backCard.setTranslationZ(0);
         canvas.setEnabled(true);
         canvas.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
@@ -915,7 +931,7 @@ public final class MainActivity extends Activity {
         if (photo != null) image.setContentDescription(photo.name + "，" + photo.album);
         image.setVisibility(View.VISIBLE);
         FrameLayout.LayoutParams promoted=(FrameLayout.LayoutParams)canvas.getLayoutParams();
-        positionMetadata(promoted.width,promoted.topMargin+promoted.height+dp(12));
+        positionMetadata(promoted.width,promoted.topMargin+promoted.height+dp(8));
         backdropDeferred = false; dragProgress = 0; dragDirection = "up";
         photoAvailable=displayedImage!=null;
         for(PhotoActionButton button:actionButtons)updateActionEnabled(button);

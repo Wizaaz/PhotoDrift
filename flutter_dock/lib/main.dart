@@ -11,6 +11,17 @@ import 'package:prism_ui/theme_data.dart' as prism;
 
 const _channel = MethodChannel('photodrift/navigation_dock');
 
+final _pureBlackSurfaces = seededColorScheme(
+  seedColor: const Color(0xff000000),
+  brightness: Brightness.dark,
+  style: ColorStyle.monochrome,
+).toPureBlack(true);
+
+Color _neutral(Color color) {
+  final gray = (color.g * 255).round();
+  return Color.fromARGB(255, gray, gray, gray);
+}
+
 prism.ColorScheme dockColorScheme(Color seed, Brightness brightness) {
   final argb = seed.toARGB32();
   final pureBlack = argb == 0xff000000;
@@ -22,8 +33,9 @@ prism.ColorScheme dockColorScheme(Color seed, Brightness brightness) {
   );
   final dark = brightness == Brightness.dark;
   if (dark || pureBlack) {
-    const black = Color(0xff000000);
-    const lens = Color(0xff1c1c1c);
+    // Prism places the floating bar at block depth and its lens at inset depth.
+    final tray = _neutral(_pureBlackSurfaces.surfaceContainerHigh);
+    final lens = _neutral(_pureBlackSurfaces.surfaceContainerHighest);
     const white = Color(0xffffffff);
     return scheme
         .toPureBlack(dark)
@@ -32,9 +44,9 @@ prism.ColorScheme dockColorScheme(Color seed, Brightness brightness) {
           onSurfaceVariant: white,
           // NavigationDock blends onSurface over its lifted lens.
           onSurface: lens,
-          surfaceBright: black,
-          surfaceContainer: lens,
-          surfaceContainerHigh: black,
+          surfaceBright: dark ? _pureBlackSurfaces.surfaceBright : tray,
+          surfaceContainer: dark ? _pureBlackSurfaces.surfaceContainer : lens,
+          surfaceContainerHigh: tray,
           surfaceContainerHighest: lens,
         );
   }

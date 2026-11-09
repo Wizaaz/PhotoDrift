@@ -8,6 +8,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -42,18 +43,40 @@ final class HandoffChecks {
                     Method render=MainActivity.class.getDeclaredMethod("render"); render.setAccessible(true); render.invoke(activity);
                 } catch(Exception error) { throw new RuntimeException(error); }
             });
-            SystemClock.sleep(900); test.waitForIdleSync();
+            await(() -> {
+                Photo next=(Photo)get("nextPreview");
+                return next!=null && ((android.util.LruCache<?,?>)get("thumbnails"))
+                        .snapshot().containsKey(next.id);
+            }, "next photo decoded");
             SwipeCard old=(SwipeCard)get("canvas"); View preview=(View)get("backCard");
             Photo outgoing=current(); int previousStatus=outgoing.status;
+            Method viewport=MainActivity.class.getDeclaredMethod("photoViewport"); viewport.setAccessible(true);
             worker=(ExecutorService)get("worker"); CountDownLatch blocked=new CountDownLatch(1);
             worker.execute(() -> {
                 blocked.countDown();
-                try { if(!release.await(8,TimeUnit.SECONDS)) throw new AssertionError("test gate timed out"); }
+                try { release.await(25,TimeUnit.SECONDS); }
                 catch(InterruptedException error) { Thread.currentThread().interrupt(); }
             });
             if(!blocked.await(3,TimeUnit.SECONDS)) throw new AssertionError("worker gate did not start");
-            test.runOnMainSync(() -> old.animateAction("up"));
-            await(() -> old.getTranslationY()<=-old.getTop()-old.getHeight(),"outgoing moved above the viewport");
+            float[] peak={0};
+            ViewTreeObserver.OnPreDrawListener recordScale=() -> {
+                if(preview.getVisibility()==View.VISIBLE) peak[0]=Math.max(peak[0],preview.getScaleX());
+                return true;
+            };
+            test.runOnMainSync(() -> {
+                preview.getViewTreeObserver().addOnPreDrawListener(recordScale);
+                old.animateAction("up");
+            });
+            try {
+                await(() -> old.getTop() + old.getTranslationY()
+                        + old.getHeight() * (1 + old.getScaleY()) / 2
+                        <= ((android.graphics.RectF)viewport.invoke(activity)).top,
+                        "outgoing moved above the viewport");
+                await(() -> peak[0]>1.004f,"incoming photo gently overshoots its resting scale");
+                checks++;
+            } finally {
+                test.runOnMainSync(() -> preview.getViewTreeObserver().removeOnPreDrawListener(recordScale));
+            }
             SystemClock.sleep(100);
             float[] before=pose(preview); Bitmap bitmap=bitmap((ImageView)get("backImage"));
             require(bitmap!=null && preview.getVisibility()==View.VISIBLE && preview.getAlpha()>.99f,

@@ -182,7 +182,7 @@ final class SwipeCard extends RoundedFrame {
         if(viewport==null)viewport=new android.graphics.RectF(0,0,parent.getWidth(),parent.getHeight());
         android.graphics.PointF destination=listener.destination(direction);
         boolean recycling="right".equals(direction);
-        float scale=destination!=null?Math.min(.10f,dp(22)/(float)Math.max(1,Math.max(getWidth(),getHeight()))):recycling?.82f:horizontal?.90f:getScaleX();
+        float scale=destination!=null?Math.min(.10f,dp(22)/(float)Math.max(1,Math.max(getWidth(),getHeight()))):recycling?.82f:horizontal?.90f:.94f;
         float rotation=destination!=null?0:horizontal?("left".equals(direction)?-3:3):getRotation();
         double radians=Math.toRadians(rotation);
         float rotatedWidth=scale*(float)(getWidth()*Math.abs(Math.cos(radians))+getHeight()*Math.abs(Math.sin(radians)));
@@ -246,6 +246,22 @@ final class SwipeCard extends RoundedFrame {
         postDelayed(releaseRate,500);
     }
 
+    void springArrivalScale() {
+        cancelSprings();
+        boostMotionRate();
+        spring(DynamicAnimation.SCALE_X, 1, 320, .62f, 1.15f);
+        spring(DynamicAnimation.SCALE_Y, 1, 320, .62f, 1.15f);
+        postDelayed(releaseRate, 500);
+    }
+
+    void adoptPreview() {
+        // The preview is already on screen. Keep its live scale spring running.
+        animate().setListener(null).cancel();
+        releaseVelocity();
+        tracking = dragged = pickedUp = thresholdCrossed = transitioning = false;
+        badgeDirection = null;
+    }
+
     private void settle() {
         if (listener != null) listener.onDrag(badgeDirection == null ? outgoing : badgeDirection, 0);
         if (!ValueAnimator.areAnimatorsEnabled()) { reset(); removeCallbacks(releaseRate); post(releaseRate); return; }
@@ -277,8 +293,14 @@ final class SwipeCard extends RoundedFrame {
     }
 
     private void spring(DynamicAnimation.ViewProperty property, float target) {
+        spring(property, target, 430, .86f, 0);
+    }
+
+    private void spring(DynamicAnimation.ViewProperty property, float target,
+                        float stiffness, float damping, float velocity) {
         SpringAnimation animation = new SpringAnimation(this, property);
-        animation.setSpring(new SpringForce(target).setStiffness(430).setDampingRatio(.86f));
+        animation.setSpring(new SpringForce(target).setStiffness(stiffness).setDampingRatio(damping));
+        animation.setStartVelocity(velocity);
         springs.add(animation);
         animation.start();
     }
