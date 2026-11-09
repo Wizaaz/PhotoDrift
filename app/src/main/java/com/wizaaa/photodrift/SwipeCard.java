@@ -44,7 +44,7 @@ final class SwipeCard extends RoundedFrame {
     private final Runnable releaseRate = this::releaseMotionRate;
 
     SwipeCard(Context context) {
-        super(context, 24);
+        super(context, ContinuousCorner.PHOTO_RADIUS_DP);
         density = getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         setClickable(true);

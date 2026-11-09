@@ -1,4 +1,4 @@
-"""Capture actual circular feedback on the dedicated disposable Android 17 AVD."""
+"""Capture the continuous action dock on the dedicated disposable Android 17 AVD."""
 import json
 import subprocess
 import time
@@ -42,9 +42,9 @@ def main():
     try:
         output = qa.adb("shell", "am", "instrument", "-w", "-e", "suite", "feedback",
                         qa.APP+".test/"+qa.APP+".ViewerTestRunner")
-        qa.check("12 dock/contour checks passed" in output, "black theme circular contour pixel checks")
-        qa.adb("pull", "/sdcard/Android/data/"+qa.APP+"/files/qa/circular-feedback.png",
-               str(qa.OUT/"093-black-circular-feedback.png"))
+        qa.check("9 dock/surface checks passed" in output, "black theme continuous dock pixel checks")
+        qa.adb("pull", "/sdcard/Android/data/"+qa.APP+"/files/qa/continuous-dock-feedback.png",
+               str(qa.OUT/"093-black-continuous-dock-feedback.png"))
         hold("right", "093-black-recycle-held")
         hold("left", "093-black-favorite-held")
         photo()

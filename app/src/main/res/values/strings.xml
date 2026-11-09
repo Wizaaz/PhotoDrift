@@ -1,3 +1,4 @@
 <resources>
+    <string name="app_name">拾光整理</string>
     <string name="date_range_field">%1$s\n%2$s</string>
 </resources>

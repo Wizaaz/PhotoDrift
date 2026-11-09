@@ -7,3 +7,8 @@ local.properties
 *.apk
 qa-output/
 __pycache__/
+.toolchains/
+flutter_dock/.android/
+flutter_dock/.ios/
+flutter_dock/.dart_tool/
+flutter_dock/.flutter-plugins-dependencies

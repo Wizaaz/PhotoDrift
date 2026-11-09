@@ -1,0 +1,22 @@
+name: photodrift_dock
+description: FlClash's Flutter navigation dock embedded in PhotoDrift.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+  flutter: '>=3.47.2'
+dependencies:
+  flutter:
+    sdk: flutter
+  prism_ui:
+    git:
+      url: https://github.com/chen08209/prism_ui.git
+      ref: 63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  module:
+    androidX: true
+    androidPackage: com.wizaaa.photodrift_dock
+    iosBundleIdentifier: com.wizaaa.photodriftDock

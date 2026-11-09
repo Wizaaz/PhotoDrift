@@ -15,6 +15,9 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import androidx.dynamicanimation.animation.FloatPropertyCompat;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
@@ -44,17 +47,22 @@ final class PhotoSheet {
     }
     private static final class Host extends FrameLayout {
         final Dialog dialog;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final RectF body=new RectF();final Path clip=new Path();final float radius;
-        float visualHeight;View current;ValueAnimator motion;
-        Host(Activity activity,Dialog dialog){super(activity);this.dialog=dialog;radius=28*getResources().getDisplayMetrics().density;paint.setColor(activity.getColor(R.color.raised_surface));setWillNotDraw(false);}
+        float visualHeight;View current;ValueAnimator motion;final SpringAnimation heightMotion;
+        private static final FloatPropertyCompat<Host> HEIGHT=new FloatPropertyCompat<>("sheetHeight"){
+            @Override public float getValue(Host host){return host.visualHeight;}
+            @Override public void setValue(Host host,float value){host.visualHeight=value;host.invalidate();}
+        };
+        Host(Activity activity,Dialog dialog){super(activity);this.dialog=dialog;radius=48*getResources().getDisplayMetrics().density;paint.setColor(activity.getColor(R.color.sheet_surface));setWillNotDraw(false);heightMotion=new SpringAnimation(this,HEIGHT).setSpring(new SpringForce().setStiffness(333).setDampingRatio(1));}
         void replace(View next,int height,boolean animate){
-            stop();View previous=current;current=next;addView(next,new FrameLayout.LayoutParams(-1,height,Gravity.BOTTOM));
+            stopFade();View previous=current;current=next;addView(next,new FrameLayout.LayoutParams(-1,height,Gravity.BOTTOM));
             if(!animate||!ValueAnimator.areAnimatorsEnabled()){if(previous!=null)removeView(previous);visualHeight=height;invalidate();return;}
-            float from=visualHeight;next.setAlpha(0);motion=ValueAnimator.ofFloat(0,1);motion.setDuration(220);motion.setInterpolator(new android.view.animation.PathInterpolator(.2f,0,0,1));
-            motion.addUpdateListener(a->{float t=(float)a.getAnimatedValue();visualHeight=from+(height-from)*t;next.setAlpha(t);next.setTranslationX(16*getResources().getDisplayMetrics().density*(1-t));if(previous!=null){previous.setAlpha(1-t);previous.setTranslationX(-8*getResources().getDisplayMetrics().density*t);}invalidate();});
-            motion.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator animation){if(animation==motion){if(previous!=null)removeView(previous);motion=null;next.setAlpha(1);next.setTranslationX(0);visualHeight=height;invalidate();}}});motion.start();
+            heightMotion.animateToFinalPosition(height);next.setAlpha(0);motion=ValueAnimator.ofFloat(0,1);motion.setDuration(240);motion.setInterpolator(new android.view.animation.PathInterpolator(.2f,0,0,1));
+            motion.addUpdateListener(a->{float t=(float)a.getAnimatedValue();next.setAlpha(t);next.setTranslationX(16*getResources().getDisplayMetrics().density*(1-t));if(previous!=null){previous.setAlpha(1-t);previous.setTranslationX(-8*getResources().getDisplayMetrics().density*t);}});
+            motion.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator animation){if(animation==motion){if(previous!=null)removeView(previous);motion=null;next.setAlpha(1);next.setTranslationX(0);}}});motion.start();
         }
-        void stop(){if(motion!=null){motion.end();motion=null;}}
-        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);body.set(0,Math.max(0,getHeight()-visualHeight),getWidth(),getHeight());clip.reset();clip.addRoundRect(body,radius,radius,Path.Direction.CW);canvas.drawRoundRect(body,radius,radius,paint);}
+        void stopFade(){if(motion!=null){motion.end();motion=null;}}
+        void stop(){stopFade();heightMotion.cancel();}
+        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);body.set(0,Math.max(0,getHeight()-visualHeight),getWidth(),getHeight());ContinuousCorner.set(clip,body,radius);canvas.drawPath(clip,paint);}
         @Override protected void dispatchDraw(Canvas canvas){int save=canvas.save();canvas.clipPath(clip);super.dispatchDraw(canvas);canvas.restoreToCount(save);}
         @Override public boolean dispatchTouchEvent(MotionEvent event){if(event.getActionMasked()==MotionEvent.ACTION_DOWN){stop();if(event.getY()<getHeight()-visualHeight){dialog.dismiss();return true;}}return super.dispatchTouchEvent(event);}
         @Override protected void onDetachedFromWindow(){stop();super.onDetachedFromWindow();}

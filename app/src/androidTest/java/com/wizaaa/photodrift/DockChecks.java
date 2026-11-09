@@ -17,7 +17,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 
-/** Pixel and layout regressions for continuous photo space and local action contours. */
+/** Pixel and layout regressions for continuous photo space and the shared action surface. */
 final class DockChecks {
     static void run(Instrumentation test){
         Activity activity=null;Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;int checks=0;
@@ -53,39 +53,58 @@ final class DockChecks {
             View preview=(View)field("backCard").get(target);
             if(preview.getVisibility()==View.VISIBLE&&preview.getAlpha()>.05f)throw new AssertionError("horizontal decision reveals an unrelated photo strip");checks++;
             test.runOnMainSync(()->{MotionEvent cancel=MotionEvent.obtain(start,start+150,MotionEvent.ACTION_CANCEL,520,300,0);card.onTouchEvent(cancel);cancel.recycle();});SystemClock.sleep(600);
-            test.runOnMainSync(()->{for(int i=0;i<dock.getChildCount();i++)dock.getChildAt(i).setEnabled(true);dock.feedback("down",1);});SystemClock.sleep(500);
-            float[] before={0},immediate={0},moving={0};
+            test.runOnMainSync(()->{for(int i=0;i<dock.getChildCount();i++)dock.getChildAt(i).setEnabled(true);});
+            int firstWidth=dock.getChildAt(0).getWidth();
+            for(int i=1;i<dock.getChildCount();i++){
+                if(Math.abs(dock.getChildAt(i).getWidth()-firstWidth)>1)throw new AssertionError("review actions are not evenly spaced");
+            }
+            checks++;
+            test.runOnMainSync(()->dock.feedback("down",1));SystemClock.sleep(300);
             Field center=ActionDock.class.getDeclaredField("center");center.setAccessible(true);
-            test.runOnMainSync(()->{try{before[0]=center.getFloat(dock);dock.feedback("up",1);immediate[0]=center.getFloat(dock);}catch(Exception e){throw new RuntimeException(e);}});
-            if(Math.abs(immediate[0]-before[0])>1)throw new AssertionError("selection teleports on direction change");checks++;
-            SystemClock.sleep(150);test.runOnMainSync(()->{try{moving[0]=center.getFloat(dock);}catch(Exception e){throw new RuntimeException(e);}});
-            if(moving[0]-before[0]<4)throw new AssertionError("selection did not spring toward the new action");checks++;
-            SystemClock.sleep(450);test.runOnMainSync(()->{captured[0]=Bitmap.createBitmap(dock.getWidth(),dock.getHeight(),Bitmap.Config.ARGB_8888);dock.draw(new Canvas(captured[0]));});
-            try(FileOutputStream out=new FileOutputStream(new File(folder,"shared-dock.png"))){captured[0].compress(Bitmap.CompressFormat.PNG,100,out);}captured[0].recycle();
+            float[] position=new float[3];
+            test.runOnMainSync(()->{
+                position[0]=readFloat(center,dock);
+                dock.feedback("up",1);
+                position[1]=readFloat(center,dock);
+            });
+            SystemClock.sleep(90);
+            test.runOnMainSync(()->position[2]=readFloat(center,dock));
+            if(position[1]!=position[0]||position[2]<=position[1])
+                throw new AssertionError("lens did not travel with a spring");
+            checks++;
             test.runOnMainSync(()->dock.feedback("right",0));SystemClock.sleep(650);
             Bitmap idle=capture(test,dock);PhotoActionButton recycle=null,favorite=null;
             for(int i=0;i<dock.getChildCount();i++){PhotoActionButton item=(PhotoActionButton)dock.getChildAt(i);if(item.direction.equals("right"))recycle=item;if(item.direction.equals("left"))favorite=item;}
             if(recycle==null||favorite==null)throw new AssertionError("decision actions missing");
-            int cx=recycle.getLeft()+recycle.getWidth()/2,cy=recycle.getTop()+recycle.getHeight()/2,diagonal=dp(target,24),rim=dp(target,29);
+            int cx=recycle.getLeft()+recycle.getWidth()/2,cy=recycle.getTop()+recycle.getHeight()/2,edge=dp(target,24);
+            int liftedX=cx+dp(target,16);
+            test.runOnMainSync(()->dock.feedback("right",.2f));SystemClock.sleep(350);
+            Bitmap low=capture(test,dock);
             test.runOnMainSync(()->dock.feedback("right",1));SystemClock.sleep(500);Bitmap active=capture(test,dock);
-            for(int x:new int[]{-1,1})for(int y:new int[]{-1,1}){if(Color.alpha(active.getPixel(cx+x*diagonal,cy+y*diagonal))>4)throw new AssertionError("rectangular feedback remains outside the circular contour");checks++;}
-            if(Color.alpha(idle.getPixel(cx+rim,cy))>4||Color.alpha(active.getPixel(cx+rim,cy))<200)throw new AssertionError("the circular surface did not expand at its own edge");checks++;
+            if(distance(idle.getPixel(cx+edge,cy),active.getPixel(cx+edge,cy))<40)throw new AssertionError("selected slot did not gain its semantic surface");checks++;
+            if(Color.alpha(low.getPixel(liftedX,1))>8||Color.alpha(active.getPixel(liftedX,1))<180)
+                throw new AssertionError("lens did not physically grow as it lifted");
+            low.recycle();checks++;
             int fx=favorite.getLeft()+favorite.getWidth()/2,fy=favorite.getTop()+favorite.getHeight()/2;
-            if(Color.alpha(active.getPixel(fx+rim,fy))>4)throw new AssertionError("feedback expands an unrelated action");checks++;
-            try(FileOutputStream out=new FileOutputStream(new File(folder,"circular-feedback.png"))){active.compress(Bitmap.CompressFormat.PNG,100,out);}idle.recycle();active.recycle();
+            if(distance(idle.getPixel(fx+edge,fy),active.getPixel(fx+edge,fy))>18)throw new AssertionError("selection changed an unrelated slot");checks++;
+            try(FileOutputStream out=new FileOutputStream(new File(folder,"continuous-dock-feedback.png"))){active.compress(Bitmap.CompressFormat.PNG,100,out);}active.recycle();
             test.runOnMainSync(()->dock.feedback("right",0));SystemClock.sleep(650);Bitmap settled=capture(test,dock);
-            if(Color.alpha(settled.getPixel(cx+rim,cy))>4)throw new AssertionError("cancel leaves an extra outer contour");checks++;settled.recycle();
+            if(distance(idle.getPixel(cx+edge,cy),settled.getPixel(cx+edge,cy))>18)throw new AssertionError("cancel leaves a selected surface behind");checks++;idle.recycle();settled.recycle();
             int[] layouts={0};android.view.ViewTreeObserver.OnGlobalLayoutListener observer=()->layouts[0]++;
             test.runOnMainSync(()->dock.getRootView().getViewTreeObserver().addOnGlobalLayoutListener(observer));
             for(String direction:new String[]{"right","left","up","down"}){test.runOnMainSync(()->dock.feedback(direction,1));SystemClock.sleep(90);}
             test.runOnMainSync(()->dock.feedback("",0));SystemClock.sleep(650);test.runOnMainSync(()->dock.getRootView().getViewTreeObserver().removeOnGlobalLayoutListener(observer));
             if(layouts[0]!=0)throw new AssertionError("contour feedback causes layout traversal");checks++;
-            result.putString("stream",checks+" dock/contour checks passed; circular expansion; transparent diagonals; cancellation; zero feedback layouts; photo crosses footer\n");code=Activity.RESULT_OK;
+            result.putString("stream",checks+" dock/surface checks passed; isolated semantic selection; continuous corners; cancellation; zero feedback layouts; photo crosses footer\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally{if(activity!=null){Activity target=activity;test.runOnMainSync(target::finish);}}
         test.finish(code,result);
     }
     private static Field field(String name)throws Exception{Field field=MainActivity.class.getDeclaredField(name);field.setAccessible(true);return field;}
+    private static float readFloat(Field field,Object instance){
+        try{return field.getFloat(instance);}catch(IllegalAccessException error){throw new AssertionError(error);}
+    }
     private static int dp(Activity activity,float value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
+    private static int distance(int a,int b){return Math.abs(Color.red(a)-Color.red(b))+Math.abs(Color.green(a)-Color.green(b))+Math.abs(Color.blue(a)-Color.blue(b));}
     private static Bitmap capture(Instrumentation test,View view){Bitmap[] image={null};test.runOnMainSync(()->{image[0]=Bitmap.createBitmap(view.getWidth(),view.getHeight(),Bitmap.Config.ARGB_8888);view.draw(new Canvas(image[0]));});return image[0];}
 }

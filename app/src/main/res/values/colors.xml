@@ -1,7 +1,12 @@
 <resources>
-    <color name="canvas">#FAFAFA</color>
-    <color name="control_surface">#FFFFFF</color>
-    <color name="raised_surface">#FFFFFF</color>
+    <color name="canvas">#EFEDF2</color>
+    <color name="control_surface">#FAF8FC</color>
+    <color name="dock_surface">#FAF8FC</color>
+    <color name="dock_lens">#E8E9ED</color>
+    <color name="raised_surface">#FAF8FC</color>
+    <color name="block_surface">#EBE8EF</color>
+    <color name="sheet_surface">@color/canvas</color>
+    <color name="sheet_group">@color/control_surface</color>
     <color name="ink">#202020</color>
     <color name="secondary_ink">#666666</color>
     <color name="favorite">#16675B</color>

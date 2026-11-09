@@ -21,15 +21,14 @@ class RoundedFrame extends FrameLayout {
         setClipToOutline(true);
         setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+                if(view.getWidth()==0||view.getHeight()==0)outline.setEmpty();else outline.setPath(clip);
             }
         });
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        clip.reset();
-        clip.addRoundRect(0, 0, w, h, radius, radius, Path.Direction.CW);
+        ContinuousCorner.set(clip,new android.graphics.RectF(0,0,w,h),radius);
         invalidateOutline();
     }
 

@@ -36,10 +36,13 @@
 ## 在 Android Studio 中运行
 
 1. 用 Android Studio 打开本目录，安装 Android SDK Platform 37.0 与 Build Tools 36.0.0，让 Gradle 同步。
-2. 连接 Android 16 / 17 手机，启用开发者选项和 USB 调试，运行 `app`；或者在已配置 SDK 的电脑上执行 `./gradlew assembleDebug`。
-3. 首次启动点击“选择照片”。安装包在 `app/build/outputs/apk/debug/app-debug.apk`。
+2. 使用 Flutter 3.47.2，并通过 Android SDK Manager 安装 NDK 28.2.13676358。在 `flutter_dock` 中运行 `flutter pub get` 和 `flutter build aar --no-profile --target-platform android-arm64,android-x64`。Windows 可从项目根目录运行 `.\tools\build_flutter_dock.ps1`。
+3. 连接 Android 16 / 17 手机，启用开发者选项和 USB 调试，运行 `app`；或者在已配置 SDK 的电脑上执行 `./gradlew assembleDebug`。
+4. 首次启动点击“选择照片”。安装包在 `app/build/outputs/apk/debug/app-debug.apk`。
 
-项目使用 Java、Android 原生 View、MediaStore、SQLite 和 Google AndroidX DynamicAnimation。首次构建需要下载 Gradle、Android 构建插件与依赖；应用运行时不需要联网。
+项目使用 Java、Android 原生 View、MediaStore、SQLite 和 Google AndroidX DynamicAnimation。整理页的底栏通过 Flutter add-to-app 加载 [prism_ui 的 NavigationDock](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/navigation_dock.dart)。首次构建需要下载工具和依赖，应用运行时不需要联网。
+
+底栏上游版本记录在 `flutter_dock/pubspec.lock`，其代码适用 [prism_ui 的 GPL-3.0 许可证](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/LICENSE)。
 
 ### Windows 命令行构建
 
@@ -61,6 +64,7 @@ sdk.dir=C\:/Users/your-name/AppData/Local/Android/Sdk
 ```powershell
 java -version
 javac -version
+.\tools\build_flutter_dock.ps1
 .\gradlew.bat assembleDebug testDebugUnitTest lintDebug
 ```
 

@@ -28,6 +28,8 @@ android {
 }
 
 dependencies {
+    debugImplementation 'com.wizaaa.photodrift_dock:flutter_debug:1.0'
+    releaseImplementation 'com.wizaaa.photodrift_dock:flutter_release:1.0'
     implementation 'androidx.dynamicanimation:dynamicanimation:1.1.0'
     testImplementation 'junit:junit:4.13.2'
 }

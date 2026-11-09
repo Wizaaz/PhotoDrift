@@ -117,6 +117,10 @@ def seed():
     fixture = OUT / "photos"
     fixture.mkdir(exist_ok=True)
     design = sorted(Path(os.environ["PHOTODRIFT_DESIGN_PHOTOS"]).glob("*.jpg")) if os.environ.get("PHOTODRIFT_DESIGN_PHOTOS") else []
+    # The AVD is reused by album, stage and navigation suites. Remove only their synthetic names so
+    # an older fixture from another PhotoDrift suite cannot become this run's random first card.
+    adb("shell", "content", "delete", "--uri", "content://media/external/images/media",
+        "--where", "_display_name LIKE 'memory-%' OR _display_name LIKE 'photodrift-%'")
     adb("shell", "mkdir", "-p", "/sdcard/Pictures/PhotoDrift-QA")
     for i in range(12):
         image = Image.new("RGB", (900, 1200), (85+i*5, 124+i*4, 170+i*3))
@@ -197,7 +201,7 @@ def main():
     launch()
     tap_text("更多")
     screenshot("00-rounded-menu")
-    check(any(n.get("class") == "android.widget.CheckBox" and n.get("checked") == "true" for n in ui().iter("node")),
+    check(any(n.get("text") == "免确认回收" and n.get("selected") == "true" for n in ui().iter("node")),
           "special media access is recognized in the overflow menu")
     adb("shell", "input", "keyevent", "4")
     tap_text("待回收 ", prefix=True)

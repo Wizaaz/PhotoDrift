@@ -1,15 +1,11 @@
 package com.wizaaa.photodrift;
 
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Canvas;
-import android.graphics.ColorFilter;
-import android.graphics.Paint;
-import android.graphics.PixelFormat;
-import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.widget.ImageView;
@@ -20,109 +16,184 @@ import androidx.dynamicanimation.animation.FloatPropertyCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
-/** Action hierarchy and release response use existing surfaces and transform properties only. */
 final class PhotoActionButton extends LinearLayout {
-    private final ImageView icon;
-    private final boolean compact;
-    private final boolean decision;
-    private final int fill,outline,feedbackColor;
-    private final Surface surface,mask;
-    private final float density;
-    private final SpringAnimation springX,springY,contour;
-    private float emphasis;
-    private float lastProgress=-1;
+    private static final ArgbEvaluator TINT = new ArgbEvaluator();
+    private static final FloatPropertyCompat<PhotoActionButton> HIGHLIGHT =
+            new FloatPropertyCompat<>("highlight") {
+                @Override public float getValue(PhotoActionButton button) { return button.highlight; }
+                @Override public void setValue(PhotoActionButton button, float value) {
+                    button.applyHighlight(value);
+                }
+            };
+
     final String direction;
-    private static final FloatPropertyCompat<PhotoActionButton> EMPHASIS=new FloatPropertyCompat<>("contourEmphasis"){
-        @Override public float getValue(PhotoActionButton view){return view.emphasis;}
-        @Override public void setValue(PhotoActionButton view,float value){view.emphasis=value;view.surface.invalidateSelf();view.mask.invalidateSelf();}
-    };
+    private final ImageView icon;
+    private final TextView label;
+    private final SpringAnimation highlightSpring, iconX, iconY;
+    private final int ink, activeInk;
+    private int displayedIconTint, displayedLabelTint;
+    private float highlight, targetHighlight, dragProgress;
 
-    PhotoActionButton(Context context){this(context,R.drawable.ic_next_photo,"下一张",AppAppearance.onSurface(context),"up",true);}
+    PhotoActionButton(Context context, int drawable, String caption, String direction, boolean compact) {
+        super(context);
+        this.direction = direction;
+        int neutral = context.getColor(R.color.ink);
+        int recycle = context.getColor(R.color.recycle);
+        boolean back = caption.equals("返回整理");
+        boolean destructive = !compact && caption.contains("回收");
+        ink = compact ? context.getColor(R.color.secondary_ink)
+                : back ? neutral : destructive ? recycle : AppAppearance.onSurface(context);
+        activeInk = compact ? AppAppearance.accent(context) : ink;
+        displayedIconTint = displayedLabelTint = ink;
+        int fill = compact || back ? Color.TRANSPARENT
+                : destructive ? context.getColor(R.color.block_surface) : AppAppearance.surface(context);
+        ContinuousCornerDrawable plate = new ContinuousCornerDrawable(fill, dp(100));
+        RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf((ink & 0xFFFFFF) | (compact ? 0 : 0x19000000)),
+                plate, new ContinuousCornerDrawable(Color.WHITE, dp(100)));
+        int inset = dp(compact ? 2 : 0);
+        ripple.setLayerInset(0, inset, 0, inset, 0);
+        ripple.setLayerInset(1, inset, 0, inset, 0);
+        setBackground(ripple);
 
-    PhotoActionButton(Context context,int drawable,String caption,int tint,String direction,boolean compact){
-        super(context);this.direction=direction;this.compact=compact;
-        density=getResources().getDisplayMetrics().density;
-        boolean secondary=caption.equals("返回整理"),destructive=!compact&&caption.contains("回收");
-        decision=compact&&("left".equals(direction)||"right".equals(direction));
-        int content=compact&&!decision?context.getColor(R.color.ink):destructive?context.getColor(R.color.recycle):secondary?context.getColor(R.color.ink):tint;
-        feedbackColor=content;
-        fill=compact?(decision?AppAppearance.surface(context):Color.TRANSPARENT):secondary?Color.TRANSPARENT:destructive?context.getColor(R.color.control_surface):AppAppearance.surface(context);
-        outline=compact?(decision?AppAppearance.edge(context):Color.TRANSPARENT):secondary?Color.TRANSPARENT:destructive?(content&0xFFFFFF)|0x55000000:AppAppearance.edge(context);
-        setOrientation(HORIZONTAL);setGravity(Gravity.CENTER);setClickable(true);setFocusable(true);setPadding(dp(10),0,dp(10),0);
-        setContentDescription(caption);setTooltipText(caption);
-        surface=new Surface(false);mask=new Surface(true);
-        setBackground(new RippleDrawable(ColorStateList.valueOf((content&0xFFFFFF)|0x22000000),surface,mask));
-        icon=new ImageView(context);icon.setImageResource(drawable);icon.setImageTintList(ColorStateList.valueOf(content));
-        int iconSize=dp(decision?26:22);
-        icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);addView(icon,new LayoutParams(iconSize,iconSize));
-        String text=caption.equals("返回整理")?"返回":caption.equals("撤回这张")?"撤回":caption;
-        if(caption.matches("回收\\d+张"))text=caption.substring(0,caption.length()-1);
-        float fontScale=getResources().getConfiguration().fontScale;
-        if(!compact&&(text.length()>2||fontScale>1.3f))icon.setVisibility(GONE);
-        TextView label=new TextView(context);label.setText(text);
-        label.setTextColor(content);label.setTextSize(14);label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        label.setSingleLine(false);label.setMaxLines(2);label.setGravity(Gravity.CENTER);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        if(!compact){LayoutParams lp=new LayoutParams(0,-2,1);if(icon.getVisibility()==VISIBLE)lp.setMarginStart(dp(7));addView(label,lp);}
-        springX=iconSpring(DynamicAnimation.SCALE_X);springY=iconSpring(DynamicAnimation.SCALE_Y);
-        contour=new SpringAnimation(this,EMPHASIS).setSpring(new SpringForce(0).setStiffness(560).setDampingRatio(.84f));
-        setMinimumHeight(dp(52));setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(context,R.animator.button_press));
-    }
+        setOrientation(compact ? VERTICAL : HORIZONTAL);
+        setGravity(Gravity.CENTER);
+        setClickable(true);
+        setFocusable(true);
+        setPadding(dp(compact ? 4 : 10), 0, dp(compact ? 4 : 10), 0);
+        setContentDescription(caption);
+        setTooltipText(caption);
 
-    void feedback(float progress){
-        if(!isEnabled())progress=0;
-        progress=Math.max(0,Math.min(1,progress));if(Math.abs(progress-lastProgress)<.002f)return;lastProgress=progress;
-        if(android.animation.ValueAnimator.areAnimatorsEnabled())contour.animateToFinalPosition(progress);
-        else{contour.cancel();emphasis=progress;surface.invalidateSelf();mask.invalidateSelf();}
-        // Keep the measured touch target fixed while its own contour and glyph respond.
-        icon.setTranslationX(("left".equals(direction)?-1:"right".equals(direction)?1:0)*dp(2)*progress);
-        icon.setTranslationY(("up".equals(direction)?-1:"down".equals(direction)?1:0)*dp(2)*progress);
-        float scale=1+progress*.06f;
-        if(springX.isRunning())springX.animateToFinalPosition(scale);else icon.setScaleX(scale);
-        if(springY.isRunning())springY.animateToFinalPosition(scale);else icon.setScaleY(scale);
-    }
+        icon = new ImageView(context);
+        icon.setImageResource(drawable);
+        icon.setImageTintList(ColorStateList.valueOf(ink));
+        icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int iconSize = dp(compact ? 28 : 20);
+        addView(icon, new LayoutParams(iconSize, iconSize));
 
-    void confirm(){
-        if(!android.animation.ValueAnimator.areAnimatorsEnabled()||icon.getVisibility()!=VISIBLE)return;
-        contour.cancel();emphasis=Math.max(0,lastProgress)+.12f;contour.setStartVelocity(0).animateToFinalPosition(Math.max(0,lastProgress));
-        float target=1+Math.max(0,lastProgress)*.06f;
-        springX.cancel();springY.cancel();springX.getSpring().setFinalPosition(target);springY.getSpring().setFinalPosition(target);
-        icon.setScaleX(.78f*target);icon.setScaleY(.78f*target);
-        springX.setStartVelocity(2.6f).start();springY.setStartVelocity(2.6f).start();
-    }
-
-    private SpringAnimation iconSpring(DynamicAnimation.ViewProperty property){
-        SpringAnimation animation=new SpringAnimation(icon,property,1);
-        animation.setSpring(new SpringForce(1).setStiffness(750).setDampingRatio(.62f));return animation;
-    }
-
-    @Override protected void onDetachedFromWindow(){springX.cancel();springY.cancel();contour.cancel();emphasis=0;lastProgress=-1;icon.setScaleX(1);icon.setScaleY(1);icon.setTranslationX(0);icon.setTranslationY(0);super.onDetachedFromWindow();}
-    @Override public CharSequence getAccessibilityClassName(){return "android.widget.Button";}
-    private int dp(float value){return Math.round(value*density);}
-
-    /** The surface and ripple mask share this exact geometry, including during motion. */
-    private final class Surface extends Drawable {
-        private final boolean isMask;
-        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF bounds=new RectF();
-        private int opacity=255;
-        Surface(boolean isMask){this.isMask=isMask;}
-        @Override public void draw(Canvas canvas){
-            float amount=Math.max(0,Math.min(1.12f,emphasis));
-            android.graphics.Rect area=getBounds();
-            if(compact){float side=Math.min(((decision?56:44)+4*amount)*density,Math.min(area.width(),area.height())-density*2);float cx=area.exactCenterX(),cy=area.exactCenterY();bounds.set(cx-side/2,cy-side/2,cx+side/2,cy+side/2);}
-            else{float edge=density*.5f;bounds.set(area.left+edge,area.top+edge,area.right-edge,area.bottom-edge);}
-            paint.setStyle(Paint.Style.FILL);
-            if(isMask){color(Color.WHITE,255);drawShape(canvas);return;}
-            if(compact&&!decision)color(feedbackColor,Math.round(Math.min(1,amount)*14));else color(fill,Color.alpha(fill));
-            drawShape(canvas);
-            int stroke=compact?decision?Math.max(Color.alpha(outline),Math.round(36+Math.min(1,amount)*112)):Math.round(Math.min(1,amount)*58):Color.alpha(outline);
-            if(stroke>0){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density);color(compact?feedbackColor:outline,stroke);drawShape(canvas);}
+        String text = back ? "返回" : caption.equals("撤回这张") ? "撤回" : caption;
+        if (caption.matches("回收\\d+张")) text = caption.substring(0, caption.length() - 1);
+        float fontScale = getResources().getConfiguration().fontScale;
+        if (!compact && (text.length() > 2 || fontScale > 1.3f)) icon.setVisibility(GONE);
+        label = new TextView(context);
+        label.setText(text);
+        label.setTextColor(ink);
+        label.setTextSize(compact ? 10 : 14);
+        if (compact) {
+            label.setIncludeFontPadding(false);
+            label.setLineHeight(Math.round(label.getTextSize() * 1.45f));
         }
-        private void color(int color,int alpha){paint.setColor(color);paint.setAlpha(Math.round(alpha*opacity/255f));}
-        private void drawShape(Canvas canvas){if(compact)canvas.drawCircle(bounds.centerX(),bounds.centerY(),bounds.width()/2,paint);else canvas.drawRoundRect(bounds,bounds.height()/2,bounds.height()/2,paint);}
-        @Override public void setAlpha(int alpha){opacity=alpha;invalidateSelf();}
-        @Override public int getAlpha(){return opacity;}
-        @Override public void setColorFilter(ColorFilter filter){paint.setColorFilter(filter);invalidateSelf();}
-        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label.setMaxLines(compact ? 1 : 2);
+        label.setGravity(Gravity.CENTER);
+        label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LayoutParams labelParams = compact ? new LayoutParams(-2, -2) : new LayoutParams(0, -2, 1);
+        if (compact) labelParams.topMargin = dp(2);
+        else if (icon.getVisibility() == VISIBLE) labelParams.setMarginStart(dp(7));
+        addView(label, labelParams);
+
+        highlightSpring = direction.isEmpty() ? null : new SpringAnimation(this, HIGHLIGHT)
+                .setMinimumVisibleChange(.001f)
+                .setSpring(new SpringForce(0));
+        iconX = iconSpring(DynamicAnimation.SCALE_X);
+        iconY = iconSpring(DynamicAnimation.SCALE_Y);
+    }
+
+    void feedback(float progress) {
+        dragProgress = Math.max(0, Math.min(1, progress));
+        updateHighlight(dragProgress > 0);
+    }
+
+    @Override public boolean performClick() {
+        if (isEnabled() && getParent() instanceof ActionDock dock) dock.select(this);
+        return super.performClick();
+    }
+
+    @Override public void setSelected(boolean selected) {
+        super.setSelected(selected);
+        if (icon != null) applyHighlight(highlight);
+    }
+
+    @Override public void setPressed(boolean pressed) {
+        boolean changed = pressed != isPressed();
+        super.setPressed(pressed);
+        if (changed && highlightSpring != null && getParent() instanceof ActionDock dock) {
+            dock.press(this, pressed);
+        }
+        updateHighlight(false);
+    }
+
+    private void updateHighlight(boolean followDrag) {
+        if (highlightSpring == null) return;
+        float next = isEnabled() ? (isPressed() ? 1 : dragProgress) : 0;
+        if (next == targetHighlight) return;
+        targetHighlight = next;
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            highlightSpring.getSpring().setStiffness(followDrag ? 1024 : 311)
+                    .setDampingRatio(followDrag ? .9f : .593f);
+            highlightSpring.animateToFinalPosition(next);
+        }
+        else {
+            highlightSpring.cancel();
+            applyHighlight(next);
+        }
+    }
+
+    private void applyHighlight(float value) {
+        highlight = value;
+        if (getParent() instanceof ActionDock dock && dock.paintsSelection()) return;
+        float amount = Math.max(0, Math.min(1, value));
+        paintLens(amount, amount);
+    }
+
+    void paintLens(float tintAmount, float liftAmount) {
+        int iconTint = (int) TINT.evaluate(tintAmount, ink, activeInk);
+        int labelTint = (int) TINT.evaluate(tintAmount * .85f, ink, activeInk);
+        if (iconTint != displayedIconTint) {
+            displayedIconTint = iconTint;
+            icon.setImageTintList(ColorStateList.valueOf(iconTint));
+        }
+        if (labelTint != displayedLabelTint) {
+            displayedLabelTint = labelTint;
+            label.setTextColor(labelTint);
+        }
+        float magnification = 1 + .16f * liftAmount;
+        if (!iconX.isRunning()) icon.setScaleX(magnification);
+        if (!iconY.isRunning()) icon.setScaleY(magnification);
+        label.setScaleX(magnification);
+        label.setScaleY(magnification);
+    }
+
+    void confirm() {
+        if (!ValueAnimator.areAnimatorsEnabled() || icon.getVisibility() != VISIBLE) return;
+        iconX.cancel();
+        iconY.cancel();
+        icon.setScaleX(.84f);
+        icon.setScaleY(.84f);
+        iconX.start();
+        iconY.start();
+    }
+
+    private SpringAnimation iconSpring(DynamicAnimation.ViewProperty property) {
+        return new SpringAnimation(icon, property, 1)
+                .setSpring(new SpringForce(1).setStiffness(750).setDampingRatio(.68f));
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        iconX.cancel();
+        iconY.cancel();
+        icon.setScaleX(1);
+        icon.setScaleY(1);
+        if (highlightSpring != null) {
+            highlightSpring.cancel();
+            targetHighlight = dragProgress = 0;
+            applyHighlight(0);
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override public CharSequence getAccessibilityClassName() { return "android.widget.Button"; }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 }

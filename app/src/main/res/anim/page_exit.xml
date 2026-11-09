@@ -1,1 +1,1 @@
-<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/accelerate_quad"><alpha android:fromAlpha="1" android:toAlpha="0" android:duration="160"/><translate android:fromXDelta="0" android:toXDelta="6%" android:duration="180"/></set>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@android:interpolator/fast_out_slow_in"><translate android:fromXDelta="0" android:toXDelta="100%" android:duration="300"/></set>
