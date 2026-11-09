@@ -11,6 +11,7 @@ import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener;
 import io.flutter.plugin.common.MethodChannel;
 
+import java.util.List;
 import java.util.Map;
 import java.util.function.IntPredicate;
 
@@ -20,6 +21,8 @@ final class FlutterDockHost extends FlutterView {
     private final MethodChannel channel;
     private boolean ready, initialized;
     private int enabled, selected = 3;
+    private int previewIndex = -1;
+    private float previewProgress;
 
     FlutterDockHost(Context context, IntPredicate activate, Runnable firstFrame) {
         super(context, transparentSurface(context));
@@ -78,6 +81,18 @@ final class FlutterDockHost extends FlutterView {
         if (initialized) channel.invokeMethod("selected", index);
     }
 
+    void previewAction(int index, float progress) {
+        if (!ready || !initialized) return;
+        if (progress <= 0 || index < 0) {
+            index = -1;
+            progress = 0;
+        }
+        if (index == previewIndex && progress == previewProgress) return;
+        previewIndex = index;
+        previewProgress = progress;
+        channel.invokeMethod("preview", List.of(index, (double) progress));
+    }
+
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             float density = getResources().getDisplayMetrics().density;
@@ -90,7 +105,10 @@ final class FlutterDockHost extends FlutterView {
     }
 
     void resumeDock() { engine.getLifecycleChannel().appIsResumed(); }
-    void pauseDock() { engine.getLifecycleChannel().appIsPaused(); }
+    void pauseDock() {
+        previewAction(-1, 0);
+        engine.getLifecycleChannel().appIsPaused();
+    }
 
     void destroyDock() {
         channel.setMethodCallHandler(null);

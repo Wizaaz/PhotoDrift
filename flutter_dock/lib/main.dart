@@ -11,6 +11,28 @@ import 'package:prism_ui/theme_data.dart' as prism;
 
 const _channel = MethodChannel('photodrift/navigation_dock');
 
+prism.ColorScheme dockColorScheme(Color seed, Brightness brightness) {
+  final argb = seed.toARGB32();
+  final monochrome = argb == 0xff000000 || argb == 0xffffffff;
+  final scheme = seededColorScheme(
+    seedColor: seed,
+    brightness: brightness,
+    style: monochrome ? ColorStyle.monochrome : ColorStyle.tinted,
+  );
+  if (!monochrome) return scheme;
+  final dark = brightness == Brightness.dark;
+  final ink = dark ? const Color(0xffffffff) : const Color(0xff161616);
+  return scheme.copyWith(
+    primary: ink,
+    onSurface: ink,
+    onSurfaceVariant: ink,
+    surfaceBright: const Color(0xfffafafa),
+    surfaceContainer: dark ? const Color(0xff161616) : const Color(0xffeaeaea),
+    surfaceContainerHigh: const Color(0xff202020),
+    surfaceContainerHighest: const Color(0xff343434),
+  );
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final state = await _channel.invokeMapMethod<String, Object?>('init');
@@ -57,6 +79,7 @@ class PhotoDock extends StatefulWidget {
 }
 
 class _PhotoDockState extends State<PhotoDock> {
+  static const _previewPointer = 0x3fff0000;
   static const _destinations = [
     NavigationDockDestination(glyph: _previous, label: '上一张'),
     NavigationDockDestination(glyph: _favorite, label: '收藏'),
@@ -70,6 +93,9 @@ class _PhotoDockState extends State<PhotoDock> {
   int? _repeatPointer;
   Offset? _repeatOrigin;
   int _activation = 0;
+  final _clock = Stopwatch()..start();
+  Offset? _previewPosition;
+  int? _directPointer;
 
   @override
   void initState() {
@@ -86,12 +112,18 @@ class _PhotoDockState extends State<PhotoDock> {
               index != _selected) {
             setState(() => _selected = index);
           }
+        case 'preview':
+          final args = call.arguments as List<Object?>;
+          _preview(args[0] as int, (args[1] as num).toDouble());
       }
     });
   }
 
   @override
   void dispose() {
+    if (_previewPosition != null) {
+      GestureBinding.instance.cancelPointer(_previewPointer);
+    }
     _channel.setMethodCallHandler(null);
     super.dispose();
   }
@@ -108,27 +140,99 @@ class _PhotoDockState extends State<PhotoDock> {
     }
   }
 
-  // Upstream navigation already handles switching destinations. A photo action
-  // can also be repeated by tapping the already-selected destination.
-  int? _slotAt(Offset point) {
+  ({RenderBox box, double left, double width, double pitch, double inset})?
+  _layout() {
     final box = _dockKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
-    final local = box.globalToLocal(point);
     final width = math.min(360.0, box.size.width - 42);
     final left = (box.size.width - width) / 2;
-    if (local.dx < left ||
-        local.dx >= left + width ||
-        local.dy < 8 ||
-        local.dy >= box.size.height - 21) {
-      return null;
-    }
     final span = width - 8;
     final pitch = span / _destinations.length;
     final narrow = pitch + 8 < 84;
     final actualPitch = narrow ? (span - math.min(84.0, span)) / 3 : pitch;
     final inset = narrow ? (math.min(84.0, span) - actualPitch) / 2 : 4.0;
     if (actualPitch <= 0) return null;
-    return ((local.dx - left - 4 - inset) / actualPitch).floor().clamp(0, 3);
+    return (
+      box: box,
+      left: left,
+      width: width,
+      pitch: actualPitch,
+      inset: inset,
+    );
+  }
+
+  // Upstream skips repeat taps on its current tab. Photo actions can repeat.
+  int? _slotAt(Offset point) {
+    final layout = _layout();
+    if (layout == null) return null;
+    final local = layout.box.globalToLocal(point);
+    if (local.dx < layout.left ||
+        local.dx >= layout.left + layout.width ||
+        local.dy < 8 ||
+        local.dy >= layout.box.size.height - 21)
+      return null;
+    return ((local.dx - layout.left - 4 - layout.inset) / layout.pitch)
+        .floor()
+        .clamp(0, 3);
+  }
+
+  void _preview(int index, double progress) {
+    if (index < 0 || index >= _destinations.length || progress <= 0) {
+      _endPreview();
+      return;
+    }
+    if (_directPointer != null) return;
+    final layout = _layout();
+    if (layout == null) return;
+    Offset slot(int index) => layout.box.localToGlobal(
+      Offset(
+        layout.left + 4 + layout.inset + (index + .5) * layout.pitch,
+        (8 + layout.box.size.height - 21) / 2,
+      ),
+    );
+
+    final origin = slot(_selected);
+    final position = Offset.lerp(origin, slot(index), progress.clamp(0, 1))!;
+    final binding = GestureBinding.instance;
+    final viewId = View.of(context).viewId;
+    if (_previewPosition == null) {
+      _previewPosition = origin;
+      binding.handlePointerEvent(
+        PointerDownEvent(
+          pointer: _previewPointer,
+          viewId: viewId,
+          position: origin,
+          timeStamp: _clock.elapsed,
+        ),
+      );
+    }
+    final delta = position - _previewPosition!;
+    if (delta == Offset.zero) return;
+    _previewPosition = position;
+    binding.handlePointerEvent(
+      PointerMoveEvent(
+        pointer: _previewPointer,
+        viewId: viewId,
+        position: position,
+        delta: delta,
+        buttons: kPrimaryButton,
+        timeStamp: _clock.elapsed,
+      ),
+    );
+  }
+
+  void _endPreview() {
+    final position = _previewPosition;
+    if (position == null) return;
+    _previewPosition = null;
+    // The photo view owns the commit. Never send an up event to the dock.
+    GestureBinding.instance.handlePointerEvent(
+      PointerCancelEvent(
+        pointer: _previewPointer,
+        position: position,
+        timeStamp: _clock.elapsed,
+      ),
+    );
   }
 
   void _clearRepeat() {
@@ -154,16 +258,17 @@ class _PhotoDockState extends State<PhotoDock> {
               ),
               child: prism.Theme(
                 data: prism.ThemeData(
-                  colorScheme: seededColorScheme(
-                    seedColor: color,
-                    brightness: dark ? Brightness.dark : Brightness.light,
-                    style: ColorStyle.tinted,
+                  colorScheme: dockColorScheme(
+                    color,
+                    dark ? Brightness.dark : Brightness.light,
                   ),
                 ),
                 child: Align(
                   alignment: Alignment.bottomCenter,
                   child: Listener(
                     onPointerDown: (event) {
+                      if (event.pointer == _previewPointer) return;
+                      _directPointer = event.pointer;
                       if (_slotAt(event.position) == _selected) {
                         _repeatPointer = event.pointer;
                         _repeatOrigin = event.position;
@@ -177,9 +282,13 @@ class _PhotoDockState extends State<PhotoDock> {
                       }
                     },
                     onPointerCancel: (event) {
+                      if (event.pointer == _directPointer)
+                        _directPointer = null;
                       if (event.pointer == _repeatPointer) _clearRepeat();
                     },
                     onPointerUp: (event) {
+                      if (event.pointer == _directPointer)
+                        _directPointer = null;
                       if (event.pointer != _repeatPointer) return;
                       _clearRepeat();
                       if (_slotAt(event.position) == _selected)

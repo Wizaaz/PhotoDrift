@@ -1,9 +1,88 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart';
 import 'package:photodrift_dock/main.dart';
 import 'package:prism_ui/navigation_dock.dart';
+import 'package:prism_ui/surface.dart';
 
 void main() {
+  test(
+    'black and white themes keep dock labels legible at rest and lifted',
+    () {
+      double contrast(Color a, Color b) {
+        final first = a.computeLuminance();
+        final second = b.computeLuminance();
+        return first > second
+            ? (first + .05) / (second + .05)
+            : (second + .05) / (first + .05);
+      }
+
+      for (final seed in [const Color(0xff000000), const Color(0xffffffff)]) {
+        for (final brightness in Brightness.values) {
+          final scheme = dockColorScheme(seed, brightness);
+          final shell = SurfaceLevel.floatingOf(scheme);
+          final lens = shell.next.colorOf(scheme);
+          final lifted = Color.alphaBlend(
+            scheme.onSurface.withValues(alpha: .08),
+            lens,
+          );
+          expect(
+            contrast(scheme.onSurfaceVariant, shell.colorOf(scheme)),
+            greaterThan(7),
+          );
+          expect(contrast(scheme.primary, lens), greaterThan(7));
+          expect(contrast(scheme.primary, lifted), greaterThan(7));
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'photo preview moves the upstream lens without activating actions',
+    (tester) async {
+      const channel = MethodChannel('photodrift/navigation_dock');
+      const codec = StandardMethodCodec();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final actions = <int>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'activate') actions.add(call.arguments as int);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(
+        const PhotoDock(initial: {'enabled': 15, 'selected': 3}),
+      );
+      await tester.pumpAndSettle();
+      final lens = find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_Lens',
+      );
+      final resting = tester.getRect(lens);
+
+      Future<void> preview(int slot, double progress) async {
+        await messenger.handlePlatformMessage(
+          channel.name,
+          codec.encodeMethodCall(MethodCall('preview', [slot, progress])),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      double? previousCenter;
+      for (int slot = 0; slot < 4; slot++) {
+        await preview(slot, 1);
+        final held = tester.getRect(lens);
+        expect(held.height, greaterThan(resting.height));
+        if (previousCenter != null)
+          expect(held.center.dx, greaterThan(previousCenter));
+        previousCenter = held.center.dx;
+      }
+      await preview(-1, 0);
+      expect(tester.getRect(lens), resting);
+      expect(actions, isEmpty);
+    },
+  );
+
   testWidgets(
     'the upstream dock opens a different action and repeats the selected action',
     (tester) async {

@@ -239,9 +239,10 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams progressLp=new LinearLayout.LayoutParams(largeHeader?-1:0,largeHeader?-2:-1,largeHeader?0:1);if(!largeHeader)progressLp.setMarginEnd(dp(12));
         LinearLayout progressGroup=new LinearLayout(this);progressGroup.setOrientation(LinearLayout.VERTICAL);progressGroup.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(progressGroup,progressLp);
-        screenTitle=label(getString(R.string.app_name),largeHeader?18:24,WHITE,true);
+        screenTitle=label("",largeHeader?18:24,WHITE,true);
         screenTitle.setSingleLine(true);screenTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         screenTitle.setPadding(dp(4),0,0,0);screenTitle.setAccessibilityHeading(true);
+        screenTitle.setVisibility(View.GONE);
         progressGroup.addView(screenTitle,new LinearLayout.LayoutParams(-1,-2));
         progressGroup.addView(counter,new LinearLayout.LayoutParams(-1,-2));
         scopeLabel=label("",12,MUTED,false);scopeLabel.setSingleLine(true);scopeLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);scopeLabel.setPadding(dp(4),0,0,0);
@@ -481,6 +482,7 @@ public final class MainActivity extends Activity {
     private void updateDockSurface() {
         if (flutterDock == null || isDestroyed()) return;
         boolean review = activeActionKey == 0;
+        if (!review) flutterDock.previewAction(-1, 0);
         boolean useFlutter = review && flutterDock.isReady();
         flutterDock.setVisibility(review ? View.VISIBLE : View.INVISIBLE);
         flutterDock.setAlpha(useFlutter ? 1 : 0);
@@ -495,7 +497,18 @@ public final class MainActivity extends Activity {
     }
 
     private void updateActionFeedback(String direction,float progress) {
-        actions.feedback(direction,progress);
+        if (activeActionKey == 0 && flutterDock != null && flutterDock.isReady()) {
+            int slot = switch (direction) {
+                case "down" -> 0;
+                case "left" -> 1;
+                case "right" -> 2;
+                case "up" -> 3;
+                default -> -1;
+            };
+            flutterDock.previewAction(slot, progress);
+        } else {
+            actions.feedback(direction,progress);
+        }
         if(metadata!=null) {
             metadata.animate().cancel();
             float alpha=1-Math.min(1,progress*4);
@@ -986,7 +999,8 @@ public final class MainActivity extends Activity {
             else{trashCount.setScaleX(1);trashCount.setScaleY(1);}
         }
         trashCount.setVisibility(!trashMode && queuedCount > 0 ? View.VISIBLE : View.GONE);
-        screenTitle.setText(trashMode ? "待回收" : favoritesMode ? "收藏夹" : getString(R.string.app_name));
+        screenTitle.setText(trashMode ? "待回收" : favoritesMode ? "收藏夹" : "");
+        screenTitle.setVisibility(trashMode || favoritesMode ? View.VISIBLE : View.GONE);
         counter.setText(trashMode ? queuedCount + " 张照片" :
                 favoritesMode ? favoritePhotos().size() + " 张照片" : done + " / " + scopeTotal);
         imageGeneration++;
