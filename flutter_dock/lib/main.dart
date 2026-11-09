@@ -13,23 +13,39 @@ const _channel = MethodChannel('photodrift/navigation_dock');
 
 prism.ColorScheme dockColorScheme(Color seed, Brightness brightness) {
   final argb = seed.toARGB32();
-  final monochrome = argb == 0xff000000 || argb == 0xffffffff;
+  final pureBlack = argb == 0xff000000;
+  final monochrome = pureBlack || argb == 0xffffffff;
   final scheme = seededColorScheme(
     seedColor: seed,
     brightness: brightness,
     style: monochrome ? ColorStyle.monochrome : ColorStyle.tinted,
   );
-  if (!monochrome) return scheme;
   final dark = brightness == Brightness.dark;
-  final ink = dark ? const Color(0xffffffff) : const Color(0xff161616);
+  if (dark || pureBlack) {
+    const black = Color(0xff000000);
+    const lens = Color(0xff1c1c1c);
+    const white = Color(0xffffffff);
+    return scheme
+        .toPureBlack(dark)
+        .copyWith(
+          primary: monochrome ? white : scheme.primary,
+          onSurfaceVariant: white,
+          // NavigationDock blends onSurface over its lifted lens.
+          onSurface: lens,
+          surfaceBright: black,
+          surfaceContainer: lens,
+          surfaceContainerHigh: black,
+          surfaceContainerHighest: lens,
+        );
+  }
+  if (!monochrome) return scheme;
+  const ink = Color(0xff161616);
   return scheme.copyWith(
     primary: ink,
     onSurface: ink,
     onSurfaceVariant: ink,
     surfaceBright: const Color(0xfffafafa),
-    surfaceContainer: dark ? const Color(0xff161616) : const Color(0xffeaeaea),
-    surfaceContainerHigh: const Color(0xff202020),
-    surfaceContainerHighest: const Color(0xff343434),
+    surfaceContainer: const Color(0xffeaeaea),
   );
 }
 

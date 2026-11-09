@@ -32,6 +32,13 @@ void main() {
           );
           expect(contrast(scheme.primary, lens), greaterThan(7));
           expect(contrast(scheme.primary, lifted), greaterThan(7));
+          if (seed.toARGB32() == 0xff000000 || brightness == Brightness.dark) {
+            expect(shell.colorOf(scheme), const Color(0xff000000));
+            expect(lifted.toARGB32(), lens.toARGB32());
+          }
+          if (brightness == Brightness.dark) {
+            expect(scheme.surface, const Color(0xff000000));
+          }
         }
       }
     },

@@ -231,21 +231,22 @@ public final class MainActivity extends Activity {
         setContentView(root);
         boolean largeHeader=getResources().getConfiguration().fontScale>1.3f;
         LinearLayout header=new LinearLayout(this);header.setOrientation(largeHeader?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-        header.setGravity(largeHeader?Gravity.END:Gravity.CENTER_VERTICAL);header.setPadding(dp(4),dp(4),0,dp(4));
-        FrameLayout.LayoutParams headerLp=new FrameLayout.LayoutParams(-1,headerHeight()-dp(8),Gravity.TOP);headerLp.setMargins(dp(16),dp(8),dp(16),0);root.addView(header,headerLp);
-        counter=label("读取照片中…",14,MUTED,false);counter.setId(R.id.review_progress);
-        counter.setPadding(dp(4),0,dp(4),0);counter.setSingleLine(true);counter.setEllipsize(android.text.TextUtils.TruncateAt.END);counter.setFontFeatureSettings("tnum");
-        counter.setMaxWidth(largeHeader?getWindowManager().getCurrentWindowMetrics().getBounds().width()-dp(40):Math.max(dp(92),Math.min(dp(200),getWindowManager().getCurrentWindowMetrics().getBounds().width()-dp(196))));
+        header.setGravity(largeHeader?Gravity.END:Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams headerLp=new FrameLayout.LayoutParams(-1,headerHeight()-dp(6),Gravity.TOP);
+        headerLp.setMargins(dp(16),dp(6),dp(16),0);
+        root.addView(header,headerLp);
+        counter=label("读取照片中…",16,WHITE,true);counter.setId(R.id.review_progress);
+        counter.setSingleLine(true);counter.setEllipsize(android.text.TextUtils.TruncateAt.END);counter.setFontFeatureSettings("tnum");
         LinearLayout.LayoutParams progressLp=new LinearLayout.LayoutParams(largeHeader?-1:0,largeHeader?-2:-1,largeHeader?0:1);if(!largeHeader)progressLp.setMarginEnd(dp(12));
         LinearLayout progressGroup=new LinearLayout(this);progressGroup.setOrientation(LinearLayout.VERTICAL);progressGroup.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(progressGroup,progressLp);
-        screenTitle=label("",largeHeader?18:24,WHITE,true);
+        screenTitle=label("",largeHeader?18:20,WHITE,true);
         screenTitle.setSingleLine(true);screenTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        screenTitle.setPadding(dp(4),0,0,0);screenTitle.setAccessibilityHeading(true);
+        screenTitle.setAccessibilityHeading(true);
         screenTitle.setVisibility(View.GONE);
         progressGroup.addView(screenTitle,new LinearLayout.LayoutParams(-1,-2));
         progressGroup.addView(counter,new LinearLayout.LayoutParams(-1,-2));
-        scopeLabel=label("",12,MUTED,false);scopeLabel.setSingleLine(true);scopeLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);scopeLabel.setPadding(dp(4),0,0,0);
+        scopeLabel=label("",12,MUTED,false);scopeLabel.setSingleLine(true);scopeLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         progressGroup.addView(scopeLabel,new LinearLayout.LayoutParams(-1,-2));scopeLabel.setVisibility(View.GONE);
         overviewButton=iconButton(R.drawable.ic_grid,"总览",WHITE,Color.TRANSPARENT,48);
         overviewButton.setId(R.id.open_overview);overviewButton.setOnClickListener(v->openOverview());
@@ -264,8 +265,9 @@ public final class MainActivity extends Activity {
         trashCount.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams countLp=new FrameLayout.LayoutParams(-2,dp(15),Gravity.TOP|Gravity.END);countLp.topMargin=dp(3);countLp.setMarginEnd(dp(2));
         trashControl.addView(trashCount,countLp);
-        ImageButton more=iconButton(R.drawable.ic_more,"更多",WHITE,getColor(R.color.control_surface),48);more.setOnClickListener(v -> showMenu(more));
+        ImageButton more=iconButton(R.drawable.ic_more,"更多",WHITE,Color.TRANSPARENT,48);more.setOnClickListener(v -> showMenu(more));
         tools.addView(more,new LinearLayout.LayoutParams(dp(46),dp(44)));
+        tools.setMode(0);
         deck=new PhotoStage(this);((PhotoStage)deck).setForegroundCard(()->canvas);deck.setClipChildren(true);deck.setClipToPadding(true);
         root.addView(deck,0,new FrameLayout.LayoutParams(-1,-1));
         backCard=new SwipeCard(this);backCard.setEnabled(false);backCard.setTranslationZ(0);
@@ -428,7 +430,10 @@ public final class MainActivity extends Activity {
 
     private boolean inReviewScope(Photo photo){return reviewAlbumId==null||reviewAlbumId.equals(photo.albumId);}
 
-    private int headerHeight(){return dp(getResources().getConfiguration().fontScale>1.3f?152:72);}
+    private int headerHeight() {
+        float scale = getResources().getConfiguration().fontScale;
+        return dp(scale > 1.3f ? 152 : scale > 1.15f ? 64 : 56);
+    }
 
     private int actionHeight(){
         float scale=getResources().getConfiguration().fontScale;
@@ -729,7 +734,7 @@ public final class MainActivity extends Activity {
         }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
         int slack=Math.max(0,contentHeight-height-metaHeight-(captionInDeck?dp(8):0));
-        int top=insetTop+Math.max(dp(4),portrait?(int)(slack*.38f):slack/2);
+        int top=insetTop+Math.max(dp(4),portrait?(int)(slack*.30f):slack/2);
         int gravity=Gravity.TOP|(portrait?Gravity.CENTER_HORIZONTAL:Gravity.START),start=portrait?0:dp(16)+(availableWidth-width)/2;
         if (lp.width != width || lp.height != height || lp.topMargin!=top || lp.getMarginStart()!=start || lp.gravity!=gravity) {
             lp.width = width; lp.height = height; lp.gravity = gravity;lp.topMargin=top;lp.setMarginStart(start);card.setLayoutParams(lp);
@@ -1001,6 +1006,7 @@ public final class MainActivity extends Activity {
         trashCount.setVisibility(!trashMode && queuedCount > 0 ? View.VISIBLE : View.GONE);
         screenTitle.setText(trashMode ? "待回收" : favoritesMode ? "收藏夹" : "");
         screenTitle.setVisibility(trashMode || favoritesMode ? View.VISIBLE : View.GONE);
+        counter.setTextColor(trashMode || favoritesMode ? MUTED : WHITE);
         counter.setText(trashMode ? queuedCount + " 张照片" :
                 favoritesMode ? favoritePhotos().size() + " 张照片" : done + " / " + scopeTotal);
         imageGeneration++;

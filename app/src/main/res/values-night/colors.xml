@@ -1,10 +1,11 @@
 <resources>
-    <color name="canvas">#18171B</color>
-    <color name="control_surface">#25242A</color>
-    <color name="dock_surface">#302F36</color>
-    <color name="dock_lens">#3E3E42</color>
-    <color name="raised_surface">#29282F</color>
-    <color name="block_surface">#323139</color>
+    <color name="canvas">#000000</color>
+    <color name="control_surface">#000000</color>
+    <color name="header_controls">#000000</color>
+    <color name="dock_surface">#000000</color>
+    <color name="dock_lens">#1C1C1C</color>
+    <color name="raised_surface">#1B1B1B</color>
+    <color name="block_surface">#202020</color>
     <color name="sheet_surface">@color/control_surface</color>
     <color name="sheet_group">@color/block_surface</color>
     <color name="ink">#EEEEEE</color>
