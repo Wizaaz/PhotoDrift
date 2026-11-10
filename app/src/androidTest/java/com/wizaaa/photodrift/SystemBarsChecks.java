@@ -16,7 +16,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 
-/** Render a photo across the navigation area, rather than just checking window flags. */
+/** Verify the navigation backdrop while the page is idle and while a photo crosses it. */
 final class SystemBarsChecks {
     static void run(Instrumentation test) {
         Activity activity=null;Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;
@@ -43,14 +43,16 @@ final class SystemBarsChecks {
                 require(position[1]+controls.getHeight()<=size[1]-bars.bottom,"buttons remain above the system gesture area");
             });
             require(navigation[0]>0,"system navigation bar is visible");
+            int background=target.getColor(R.color.canvas);
             test.waitForIdleSync();
             Bitmap resting=test.getUiAutomation().takeScreenshot();
             try {
-                if(navigation[1]==0)require(near(resting.getPixel(resting.getWidth()/4,resting.getHeight()-4),0xFFFFFFFF),"light page remains pure white through the gesture area");
+                if(navigation[1]==0)requireUniformBackdrop(resting,navigation[0],background);
                 save(test,resting,"navigation-resting.png");
             } finally {resting.recycle();}
             final int probe=0xFF21789C;
             SwipeCard[] sampleCard={null};
+            int[] probePosition={0,0};
             test.runOnMainSync(()->{
                 // An independent photo in the real stage keeps the probe deterministic even
                 // when the existing review batch is complete or a thumbnail finishes loading.
@@ -75,6 +77,9 @@ final class SystemBarsChecks {
                     if(card.getHeight()==0)return;
                     int[] position=new int[2];card.getLocationOnScreen(position);
                     card.setTranslationY(size[1]-navigation[0]/2f-position[1]-card.getHeight()/2f);
+                    card.getLocationOnScreen(position);
+                    probePosition[0]=position[0]+card.getWidth()/2;
+                    probePosition[1]=position[1]+card.getHeight()/16;
                     view(target,"root").invalidate();
                     positioned[0]=true;
                 });
@@ -86,14 +91,14 @@ final class SystemBarsChecks {
             do {
                 if(crossing!=null)crossing.recycle();
                 crossing=test.getUiAutomation().takeScreenshot();
-                if(navigation[1]>0||near(crossing.getPixel(size[0]/2,size[1]-4),probe))break;
+                if(near(crossing.getPixel(probePosition[0],probePosition[1]),probe))break;
                 SystemClock.sleep(60);
             } while(SystemClock.uptimeMillis()<frameDeadline);
             try {
                 save(test,crossing,"navigation-photo-crossing.png");
-                // Sample below the system-drawn handle; its width varies with display density.
-                int actual=crossing.getPixel(size[0]/2,size[1]-4);
-                if(navigation[1]==0)require(near(actual,probe),"photo pixels render through the gesture area; pixel="+Integer.toHexString(actual));
+                require(near(crossing.getPixel(probePosition[0],probePosition[1]),probe),
+                        "sample photo is visible above the navigation backdrop");
+                if(navigation[1]==0)requireUniformBackdrop(crossing,navigation[0],background);
             } finally {crossing.recycle();}
             result.putString("stream","system bar checks passed; navigationInset="+navigation[0]+"; threeButton="+(navigation[1]>0)+"\n");code=Activity.RESULT_OK;
         } catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
@@ -102,6 +107,16 @@ final class SystemBarsChecks {
     }
     private static View view(Activity activity,String name){try{Field field=MainActivity.class.getDeclaredField(name);field.setAccessible(true);return (View)field.get(activity);}catch(Exception e){throw new RuntimeException(e);}}
     private static boolean flag(Activity activity,String name){try{Field field=MainActivity.class.getDeclaredField(name);field.setAccessible(true);return field.getBoolean(activity);}catch(Exception e){throw new RuntimeException(e);}}
+    private static void requireUniformBackdrop(Bitmap screenshot,int inset,int background) {
+        int width=screenshot.getWidth(),height=screenshot.getHeight();
+        // Sample above and below the system handle, across both photo and page.
+        for(int y:new int[]{height-inset+2,height-4}) {
+            for(int x:new int[]{width/10,width/3,width/2,2*width/3,9*width/10}) {
+                int pixel=screenshot.getPixel(x,y);
+                require(near(pixel,background),"navigation backdrop at "+x+","+y+": "+Integer.toHexString(pixel));
+            }
+        }
+    }
     private static boolean near(int actual,int expected){return Math.abs(((actual>>16)&255)-((expected>>16)&255))<3&&Math.abs(((actual>>8)&255)-((expected>>8)&255))<3&&Math.abs((actual&255)-(expected&255))<3;}
     private static void require(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     private static void save(Instrumentation test,Bitmap bitmap,String name)throws Exception{try(FileOutputStream out=new FileOutputStream(new File(test.getTargetContext().getExternalFilesDir(null),name))){bitmap.compress(Bitmap.CompressFormat.PNG,100,out);}}
