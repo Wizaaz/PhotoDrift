@@ -23,6 +23,14 @@ final class FlutterDockHost extends FlutterView {
     private int enabled, selected = 3;
     private int previewIndex = -1;
     private float previewProgress;
+    private boolean previewScheduled;
+    private final Runnable sendPreview = this::dispatchPreview;
+
+    private void dispatchPreview() {
+        previewScheduled = false;
+        if (ready && initialized)
+            channel.invokeMethod("preview", List.of(previewIndex, (double) previewProgress));
+    }
 
     FlutterDockHost(Context context, IntPredicate activate, Runnable firstFrame) {
         super(context, transparentSurface(context));
@@ -90,7 +98,12 @@ final class FlutterDockHost extends FlutterView {
         if (index == previewIndex && progress == previewProgress) return;
         previewIndex = index;
         previewProgress = progress;
-        channel.invokeMethod("preview", List.of(index, (double) progress));
+        // MotionEvents can arrive faster than display frames on high-refresh phones.
+        // Send the newest pose once per frame instead of queuing stale Flutter lens positions.
+        if (!previewScheduled) {
+            previewScheduled = true;
+            postOnAnimation(sendPreview);
+        }
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -111,6 +124,8 @@ final class FlutterDockHost extends FlutterView {
     }
 
     void destroyDock() {
+        removeCallbacks(sendPreview);
+        previewScheduled = false;
         channel.setMethodCallHandler(null);
         detachFromFlutterEngine();
         engine.destroy();

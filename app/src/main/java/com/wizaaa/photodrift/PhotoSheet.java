@@ -42,8 +42,7 @@ final class PhotoSheet {
         dialog.getWindow().setWindowAnimations(ValueAnimator.areAnimatorsEnabled()?R.style.PhotoMenuMotion:0);
         dialog.setOnDismissListener(d->{surface.stop();if(host(activity)==surface)active.remove(activity);});dialog.show();
         boolean dark=(activity.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        int lightBars=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        dialog.getWindow().getInsetsController().setSystemBarsAppearance(dark?0:lightBars,lightBars);
+        WindowAppearance.systemBars(dialog.getWindow(),dark);
     }
     private static final class Host extends FrameLayout {
         final Dialog dialog;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final RectF body=new RectF();final Path clip=new Path();final float radius;

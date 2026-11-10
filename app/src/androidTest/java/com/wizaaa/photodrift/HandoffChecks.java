@@ -7,8 +7,8 @@ import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.Choreographer;
 import android.view.View;
-import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -59,13 +59,16 @@ final class HandoffChecks {
             });
             if(!blocked.await(3,TimeUnit.SECONDS)) throw new AssertionError("worker gate did not start");
             float[] peak={0};
-            ViewTreeObserver.OnPreDrawListener recordScale=() -> {
-                if(preview.getVisibility()==View.VISIBLE) peak[0]=Math.max(peak[0],preview.getScaleX());
-                return true;
+            Choreographer.FrameCallback recordScale=new Choreographer.FrameCallback() {
+                @Override public void doFrame(long frameTimeNanos) {
+                    if(preview.getVisibility()==View.VISIBLE) peak[0]=Math.max(peak[0],preview.getScaleX());
+                    if(peak[0]<=1.004f) Choreographer.getInstance().postFrameCallback(this);
+                }
             };
             test.runOnMainSync(() -> {
-                preview.getViewTreeObserver().addOnPreDrawListener(recordScale);
                 old.animateAction("up");
+                // A hardware-only scale change need not trigger a view-tree pre-draw.
+                Choreographer.getInstance().postFrameCallback(recordScale);
             });
             try {
                 await(() -> old.getTop() + old.getTranslationY()
@@ -75,7 +78,7 @@ final class HandoffChecks {
                 await(() -> peak[0]>1.004f,"incoming photo gently overshoots its resting scale");
                 checks++;
             } finally {
-                test.runOnMainSync(() -> preview.getViewTreeObserver().removeOnPreDrawListener(recordScale));
+                test.runOnMainSync(() -> Choreographer.getInstance().removeFrameCallback(recordScale));
             }
             SystemClock.sleep(100);
             float[] before=pose(preview); Bitmap bitmap=bitmap((ImageView)get("backImage"));

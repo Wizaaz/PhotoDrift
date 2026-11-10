@@ -6,6 +6,22 @@ import 'package:prism_ui/navigation_dock.dart';
 import 'package:prism_ui/surface.dart';
 
 void main() {
+  test('light dock uses neutral surfaces for colored accents', () {
+    for (final seed in [
+      const Color(0xff4166e8),
+      const Color(0xff6ad6ba),
+      const Color(0xff8054d3),
+      const Color(0xfff3aec9),
+    ]) {
+      final scheme = dockColorScheme(seed, Brightness.light);
+      expect(scheme.surface, const Color(0xffffffff));
+      for (final level in [SurfaceLevel.card, SurfaceLevel.block]) {
+        final color = level.colorOf(scheme);
+        expect(color.r, color.g);
+        expect(color.g, color.b);
+      }
+    }
+  });
   test(
     'black and white themes keep dock labels legible at rest and lifted',
     () {

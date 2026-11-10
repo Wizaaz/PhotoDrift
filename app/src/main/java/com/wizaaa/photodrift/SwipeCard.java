@@ -8,7 +8,6 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.ViewConfiguration;
-import android.view.animation.PathInterpolator;
 import androidx.dynamicanimation.animation.DynamicAnimation;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
@@ -35,6 +34,7 @@ final class SwipeCard extends RoundedFrame {
     private final int slop;
     private Listener listener;
     private VelocityTracker velocity;
+    private ValueAnimator flight;
     private float downX, downY;
     private float originX, originY, originRotation, originScale;
     private float leftGain=1,rightGain=1,upGain=1,downGain=1;
@@ -122,7 +122,7 @@ final class SwipeCard extends RoundedFrame {
                 if (!tracking) return true;
                 tracking = false;
                 trackVelocity(event);
-                velocity.computeCurrentVelocity(1000);
+                velocity.computeCurrentVelocity(1000,ViewConfiguration.get(getContext()).getScaledMaximumFlingVelocity());
                 float x = originX + event.getRawX() - downX, y = originY + event.getRawY() - downY;
                 String action = SwipeDecision.direction(x, y);
                 boolean commit = dragged && allowed(action,fromStage) && SwipeDecision.commits(x, y,
@@ -132,7 +132,7 @@ final class SwipeCard extends RoundedFrame {
                 if (commit) animateAction(action, velocityX, velocityY);
                 else {
                     if (!fromStage && !dragged && !pickedUp && Math.max(Math.abs(x), Math.abs(y)) < slop) performClick();
-                    settle();
+                    settle(velocityX,velocityY);
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
@@ -205,26 +205,40 @@ final class SwipeCard extends RoundedFrame {
         float remaining=horizontal?Math.abs(x-getTranslationX()):Math.abs(y-getTranslationY());
         float axisVelocity=horizontal?velocityX:velocityY;
         float signedVelocity=axisVelocity*Math.signum(horizontal?x-getTranslationX():y-getTranslationY());
-        float baseline=(horizontal?parent.getWidth():parent.getHeight())*4f;
-        long duration=Math.round(Math.max(destination==null?170:220,Math.min(destination==null?260:280,1000*remaining/Math.max(baseline,signedVelocity))));
-        // The first Bezier tangent carries release momentum; no position or scale reset at lift-off.
-        float tangent=.22f*Math.max(.35f,Math.min(3,signedVelocity*duration/(1000*Math.max(1,remaining))));
-        PathInterpolator easing=new PathInterpolator(.22f,tangent,.34f,1);
+        long duration=PhotoMotion.duration(remaining,signedVelocity,horizontal?parent.getWidth():parent.getHeight());
+        float startX=getTranslationX(),startY=getTranslationY(),startRotation=getRotation(),startScale=getScaleX();
+        float targetX=x,targetY=y;
+        float start=horizontal?startX:startY,target=horizontal?targetX:targetY;
+        android.animation.TimeInterpolator easing=t->(PhotoMotion.position(start,target,axisVelocity,t,duration)-start)/(target-start);
         listener.onRelease(direction,duration,easing);
-        animate().translationX(x).translationY(y).rotation(rotation).scaleX(scale).scaleY(scale).alpha(1)
-                .setDuration(duration).setInterpolator(easing)
-                .setListener(new AnimatorListenerAdapter() {
+        // Each axis starts at the release velocity, including a diagonal's smaller component.
+        // The incoming card uses the same flight clock and is promoted without a second entrance.
+        flight=ValueAnimator.ofFloat(0,1);
+        flight.setDuration(duration);
+        flight.setInterpolator(new android.view.animation.LinearInterpolator());
+        float rotationVelocity=Math.abs(startRotation)<9?velocityX/Math.max(1,getWidth())*7:0;
+        flight.addUpdateListener(a->{
+            float t=(float)a.getAnimatedValue();
+            setTranslationX(PhotoMotion.position(startX,targetX,velocityX,t,duration));
+            setTranslationY(PhotoMotion.position(startY,targetY,velocityY,t,duration));
+            setRotation(PhotoMotion.position(startRotation,rotation,rotationVelocity,t,duration));
+            float size=PhotoMotion.position(startScale,scale,0,t,duration);
+            setScaleX(size);setScaleY(size);
+        });
+        flight.addListener(new AnimatorListenerAdapter() {
                     private boolean cancelled;
                     @Override public void onAnimationCancel(Animator animation) { cancelled = true; }
                     @Override public void onAnimationEnd(Animator animation) {
-                        animate().setListener(null);
+                        flight=null;
                         if (!cancelled) listener.onSwipe(direction);
                     }
-                }).start();
+                });
+        flight.start();
     }
 
     void reveal() {
         boolean entering = transitioning;
+        cancelFlight();
         animate().setListener(null).cancel();
         cancelSprings();
         transitioning = false;
@@ -237,6 +251,7 @@ final class SwipeCard extends RoundedFrame {
     }
 
     void revealInPlace() {
+        cancelFlight();
         animate().setListener(null).cancel();
         cancelSprings(); releaseVelocity();
         tracking = false; dragged = false; pickedUp = false; thresholdCrossed = false; transitioning = false;
@@ -256,23 +271,31 @@ final class SwipeCard extends RoundedFrame {
 
     void adoptPreview() {
         // The preview is already on screen. Keep its live scale spring running.
-        animate().setListener(null).cancel();
+        cancelFlight();animate().setListener(null).cancel();
         releaseVelocity();
         tracking = dragged = pickedUp = thresholdCrossed = transitioning = false;
         badgeDirection = null;
     }
 
     private void settle() {
+        settle(0,0);
+    }
+
+    private void settle(float velocityX,float velocityY) {
         if (listener != null) listener.onDrag(badgeDirection == null ? outgoing : badgeDirection, 0);
         if (!ValueAnimator.areAnimatorsEnabled()) { reset(); removeCallbacks(releaseRate); post(releaseRate); return; }
-        springHome();
+        springHome(velocityX*resistance(getTranslationX(),true),velocityY*resistance(getTranslationY(),false));
     }
 
     private void springHome() {
+        springHome(0,0);
+    }
+
+    private void springHome(float velocityX,float velocityY) {
         boostMotionRate();
         cancelSprings();
-        spring(DynamicAnimation.TRANSLATION_X, 0);
-        spring(DynamicAnimation.TRANSLATION_Y, 0);
+        spring(DynamicAnimation.TRANSLATION_X, 0,430,.86f,velocityX);
+        spring(DynamicAnimation.TRANSLATION_Y, 0,430,.86f,velocityY);
         spring(DynamicAnimation.ROTATION, 0);
         spring(DynamicAnimation.SCALE_X, 1);
         spring(DynamicAnimation.SCALE_Y, 1);
@@ -310,6 +333,10 @@ final class SwipeCard extends RoundedFrame {
         springs.clear();
     }
 
+    private void cancelFlight() {
+        if(flight!=null){flight.cancel();flight=null;}
+    }
+
     private void reset() {
         setTranslationX(0); setTranslationY(0); setRotation(0); setAlpha(1);
         setScaleX(1); setScaleY(1);
@@ -318,6 +345,7 @@ final class SwipeCard extends RoundedFrame {
     private void releaseVelocity() { if (velocity != null) { velocity.recycle(); velocity = null; } }
 
     @Override protected void onDetachedFromWindow() {
+        cancelFlight();
         removeCallbacks(releaseRate);
         setRequestedFrameRate(REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);
         animate().setListener(null).cancel();
