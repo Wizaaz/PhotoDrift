@@ -16,7 +16,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 
-/** Verify the navigation backdrop while the page is idle and while a photo crosses it. */
+/** Check the rendered dock shadow and photo across the system navigation boundary. */
 final class SystemBarsChecks {
     static void run(Instrumentation test) {
         Activity activity=null;Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;
@@ -26,7 +26,9 @@ final class SystemBarsChecks {
             long deadline=SystemClock.uptimeMillis()+30000;
             boolean[] laidOut={false};
             while(!laidOut[0]&&SystemClock.uptimeMillis()<deadline){
-                test.runOnMainSync(()->laidOut[0]=!flag(target,"busy")&&view(target,"canvas").getWidth()>0&&view(target,"root").getRootWindowInsets()!=null);
+                test.runOnMainSync(()->laidOut[0]=!flag(target,"busy")
+                        &&view(target,"canvas").getWidth()>0&&view(target,"root").getRootWindowInsets()!=null
+                        &&view(target,"flutterDock").getAlpha()==1);
                 SystemClock.sleep(30);
             }
             require(laidOut[0],"review stage laid out");
@@ -41,13 +43,16 @@ final class SystemBarsChecks {
                 require(position[1]+deck.getHeight()==size[1],"photo stage extends through the system navigation area");
                 controls.getLocationOnScreen(position);
                 require(position[1]+controls.getHeight()<=size[1]-bars.bottom,"buttons remain above the system gesture area");
+                View dock=view(target,"flutterDock");
+                dock.getLocationOnScreen(position);
+                require(position[1]+dock.getHeight()==size[1],"Flutter dock can draw through the system navigation area");
             });
             require(navigation[0]>0,"system navigation bar is visible");
             int background=target.getColor(R.color.canvas);
             test.waitForIdleSync();
             Bitmap resting=test.getUiAutomation().takeScreenshot();
             try {
-                if(navigation[1]==0)requireUniformBackdrop(resting,navigation[0],background);
+                if(navigation[1]==0)requireContinuousEdge(resting,navigation[0],background);
                 save(test,resting,"navigation-resting.png");
             } finally {resting.recycle();}
             final int probe=0xFF21789C;
@@ -97,8 +102,13 @@ final class SystemBarsChecks {
             try {
                 save(test,crossing,"navigation-photo-crossing.png");
                 require(near(crossing.getPixel(probePosition[0],probePosition[1]),probe),
-                        "sample photo is visible above the navigation backdrop");
-                if(navigation[1]==0)requireUniformBackdrop(crossing,navigation[0],background);
+                        "sample photo is visible above the system bar");
+                if(navigation[1]==0) {
+                    requireContinuousEdge(crossing,navigation[0],background);
+                    int pixel=crossing.getPixel(size[0]/2,size[1]-4);
+                    require(channelDifference(pixel,probe)<20,
+                            "photo still shows below the system handle: "+Integer.toHexString(pixel));
+                }
             } finally {crossing.recycle();}
             result.putString("stream","system bar checks passed; navigationInset="+navigation[0]+"; threeButton="+(navigation[1]>0)+"\n");code=Activity.RESULT_OK;
         } catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
@@ -107,17 +117,23 @@ final class SystemBarsChecks {
     }
     private static View view(Activity activity,String name){try{Field field=MainActivity.class.getDeclaredField(name);field.setAccessible(true);return (View)field.get(activity);}catch(Exception e){throw new RuntimeException(e);}}
     private static boolean flag(Activity activity,String name){try{Field field=MainActivity.class.getDeclaredField(name);field.setAccessible(true);return field.getBoolean(activity);}catch(Exception e){throw new RuntimeException(e);}}
-    private static void requireUniformBackdrop(Bitmap screenshot,int inset,int background) {
+    private static void requireContinuousEdge(Bitmap screenshot,int inset,int background) {
         int width=screenshot.getWidth(),height=screenshot.getHeight();
-        // Sample above and below the system handle, across both photo and page.
-        for(int y:new int[]{height-inset+2,height-4}) {
-            for(int x:new int[]{width/10,width/3,width/2,2*width/3,9*width/10}) {
-                int pixel=screenshot.getPixel(x,y);
-                require(near(pixel,background),"navigation backdrop at "+x+","+y+": "+Integer.toHexString(pixel));
-            }
+        int edge=height-inset;
+        // Sample beside the pill's rounded ends, where only its shadow crosses the inset.
+        for(int x:new int[]{width/12,11*width/12}) {
+            int above=screenshot.getPixel(x,edge-1),below=screenshot.getPixel(x,edge+1);
+            require(channelDifference(above,below)<=3,
+                    "visible seam at x="+x+": "+Integer.toHexString(above)+" / "+Integer.toHexString(below));
         }
+        require(near(screenshot.getPixel(width/20,height-4),background),
+                "empty area behind the system handle uses the page background");
     }
-    private static boolean near(int actual,int expected){return Math.abs(((actual>>16)&255)-((expected>>16)&255))<3&&Math.abs(((actual>>8)&255)-((expected>>8)&255))<3&&Math.abs((actual&255)-(expected&255))<3;}
+    private static int channelDifference(int a,int b) {
+        return Math.max(Math.abs(((a>>16)&255)-((b>>16)&255)),
+                Math.max(Math.abs(((a>>8)&255)-((b>>8)&255)),Math.abs((a&255)-(b&255))));
+    }
+    private static boolean near(int actual,int expected){return channelDifference(actual,expected)<3;}
     private static void require(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     private static void save(Instrumentation test,Bitmap bitmap,String name)throws Exception{try(FileOutputStream out=new FileOutputStream(new File(test.getTargetContext().getExternalFilesDir(null),name))){bitmap.compress(Bitmap.CompressFormat.PNG,100,out);}}
 }

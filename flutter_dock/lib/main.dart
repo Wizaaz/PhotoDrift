@@ -168,9 +168,18 @@ class _PhotoDockState extends State<PhotoDock> {
     }
   }
 
-  ({RenderBox box, double left, double width, double pitch, double inset})?
+  ({
+    RenderBox box,
+    double left,
+    double width,
+    double pitch,
+    double inset,
+    double barBottom,
+  })?
   _layout() {
-    final box = _dockKey.currentContext?.findRenderObject() as RenderBox?;
+    final dockContext = _dockKey.currentContext;
+    if (dockContext == null) return null;
+    final box = dockContext.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
     final width = math.min(360.0, box.size.width - 42);
     final left = (box.size.width - width) / 2;
@@ -186,6 +195,10 @@ class _PhotoDockState extends State<PhotoDock> {
       width: width,
       pitch: actualPitch,
       inset: inset,
+      barBottom:
+          box.size.height -
+          (NavigationDock.insetOf(dockContext) -
+              NavigationDock.heightOf(dockContext)),
     );
   }
 
@@ -197,7 +210,7 @@ class _PhotoDockState extends State<PhotoDock> {
     if (local.dx < layout.left ||
         local.dx >= layout.left + layout.width ||
         local.dy < 8 ||
-        local.dy >= layout.box.size.height - 21)
+        local.dy >= layout.barBottom)
       return null;
     return ((local.dx - layout.left - 4 - layout.inset) / layout.pitch)
         .floor()
@@ -215,7 +228,7 @@ class _PhotoDockState extends State<PhotoDock> {
     Offset slot(int index) => layout.box.localToGlobal(
       Offset(
         layout.left + 4 + layout.inset + (index + .5) * layout.pitch,
-        (8 + layout.box.size.height - 21) / 2,
+        (8 + layout.barBottom) / 2,
       ),
     );
 
@@ -278,12 +291,11 @@ class _PhotoDockState extends State<PhotoDock> {
         view: View.of(context),
         child: Builder(
           builder: (context) {
-            final media = MediaQuery.of(context);
-            return MediaQuery(
-              data: media.copyWith(
-                padding: EdgeInsets.zero,
-                viewPadding: EdgeInsets.zero,
-              ),
+            return MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeLeft: true,
+              removeRight: true,
               child: prism.Theme(
                 data: prism.ThemeData(
                   colorScheme: dockColorScheme(

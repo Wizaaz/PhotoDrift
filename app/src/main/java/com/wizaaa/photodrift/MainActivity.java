@@ -11,7 +11,6 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -229,36 +228,21 @@ public final class MainActivity extends Activity {
     private void buildUi() {
         root=new FrameLayout(this);root.setBackgroundColor(BG);
         root.setClipChildren(true);root.setClipToPadding(false);
-        View navigationBackdrop = new View(this);
-        navigationBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        FrameLayout.LayoutParams backdropParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM);
         root.setOnApplyWindowInsetsListener((v,insets) -> {
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             // Keep the full-height stage for gestures and reserve the system area for controls.
             root.setPadding(bars.left,bars.top,bars.right,0);
-            int systemBarHeight = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
-            int fadeHeight = systemBarHeight == 0 ? 0 : dp(8);
-            int backdropHeight = systemBarHeight + fadeHeight;
-            if (backdropParams.height != backdropHeight) {
-                backdropParams.height = backdropHeight;
-                navigationBackdrop.setLayoutParams(backdropParams);
-                if (backdropHeight == 0) {
-                    navigationBackdrop.setBackground(null);
-                } else {
-                    // Let the photo and dock shadow fade into the same page color behind the handle.
-                    GradientDrawable backdrop = new GradientDrawable();
-                    backdrop.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-                    backdrop.setColors(new int[]{BG & 0x00ffffff, BG, BG},
-                            new float[]{0, (float) fadeHeight / backdropHeight, 1});
-                    navigationBackdrop.setBackground(backdrop);
-                }
-            }
             if(navigationInset!=bars.bottom){
                 navigationInset=bars.bottom;
                 if(actionBar!=null){
                     FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)actionBar.getLayoutParams();
                     lp.bottomMargin=navigationInset;actionBar.setLayoutParams(lp);
+                }
+                if (flutterDock != null) {
+                    FrameLayout.LayoutParams dockParams =
+                            (FrameLayout.LayoutParams) flutterDock.getLayoutParams();
+                    dockParams.height = actionBar.getLayoutParams().height + dp(13) + navigationInset;
+                    flutterDock.setLayoutParams(dockParams);
                 }
                 if(deck!=null&&canvas!=null)fitCard(canvas,displayedImage);
             }
@@ -414,13 +398,14 @@ public final class MainActivity extends Activity {
         flutterDock.setAlpha(0);
         int flutterWidth = landscape ? dockWidth + dp(42) : FrameLayout.LayoutParams.MATCH_PARENT;
         FrameLayout.LayoutParams flutterParams = new FrameLayout.LayoutParams(
-                flutterWidth, dockHeight + dp(29),
+                flutterWidth, dockHeight + dp(29) + navigationInset,
                 Gravity.BOTTOM | (landscape ? Gravity.END : Gravity.CENTER_HORIZONTAL));
-        flutterDock.setTranslationY(dp(13));
-        actionBar.addView(flutterDock, flutterParams);
         FrameLayout.LayoutParams actionBarParams=new FrameLayout.LayoutParams(-1,dockHeight+dp(16),Gravity.BOTTOM);
         actionBarParams.bottomMargin=navigationInset;
-        root.addView(actionBar,actionBarParams);renderActions();
+        root.addView(actionBar,actionBarParams);
+        // The texture reaches the window edge. Prism applies the inset to the dock itself.
+        root.addView(flutterDock, flutterParams);
+        renderActions();
         if(landscape){
             deck.removeView(metadata);
             metadata.setOrientation(LinearLayout.VERTICAL);metadata.setGravity(Gravity.START);metadata.setPadding(dp(18),dp(12),dp(18),dp(12));
@@ -428,7 +413,6 @@ public final class MainActivity extends Activity {
             albumDetail.setMaxWidth(dp(288));albumDetail.setGravity(Gravity.START);albumDetail.setSingleLine(false);albumDetail.setMaxLines(2);
             FrameLayout.LayoutParams caption=new FrameLayout.LayoutParams(dp(312),-2,Gravity.CENTER_VERTICAL|Gravity.END);caption.setMarginEnd(dp(20));root.addView(metadata,caption);
         }
-        root.addView(navigationBackdrop, backdropParams);
     }
 
     private ImageButton iconButton(int icon, String caption, int tint, int background, int size) {

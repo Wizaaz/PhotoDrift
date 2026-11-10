@@ -3,6 +3,7 @@ package com.wizaaa.photodrift;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.view.MotionEvent;
+import android.view.WindowInsets;
 
 import io.flutter.embedding.android.FlutterTextureView;
 import io.flutter.embedding.android.FlutterView;
@@ -108,11 +109,15 @@ final class FlutterDockHost extends FlutterView {
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            if (getAlpha() == 0) return false;
             float density = getResources().getDisplayMetrics().density;
             float barWidth = Math.min(360 * density, getWidth() - 42 * density);
             float center = getWidth() / 2f;
+            WindowInsets insets = getRootWindowInsets();
+            int navigationInset = insets == null ? 0
+                    : insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
             if (Math.abs(event.getX() - center) > barWidth / 2 + 8 * density
-                    || event.getY() > getHeight() - 13 * density) return false;
+                    || event.getY() >= getHeight() - Math.max(13 * density, navigationInset)) return false;
         }
         return super.dispatchTouchEvent(event);
     }

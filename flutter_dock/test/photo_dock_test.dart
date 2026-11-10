@@ -70,6 +70,10 @@ void main() {
   testWidgets(
     'photo preview moves the upstream lens without activating actions',
     (tester) async {
+      tester.view.padding = FakeViewPadding(
+        bottom: 36 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetPadding);
       const channel = MethodChannel('photodrift/navigation_dock');
       const codec = StandardMethodCodec();
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -116,6 +120,10 @@ void main() {
   testWidgets(
     'the upstream dock opens a different action and repeats the selected action',
     (tester) async {
+      tester.view.padding = FakeViewPadding(
+        bottom: 36 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetPadding);
       const channel = MethodChannel('photodrift/navigation_dock');
       final actions = <int>[];
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -132,6 +140,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(NavigationDock), findsOneWidget);
       final bar = tester.getRect(find.byType(FloatingNavigationBar));
+      expect(
+        bar.bottom,
+        tester.view.physicalSize.height / tester.view.devicePixelRatio - 36,
+      );
       final next = bar.center.translate(bar.width * .36, 0);
       final previous = bar.center.translate(-bar.width * .36, 0);
       await tester.tapAt(next);
