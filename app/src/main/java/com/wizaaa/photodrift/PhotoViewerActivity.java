@@ -15,7 +15,6 @@ import android.os.Bundle;
 import android.util.Size;
 import android.view.Gravity;
 import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -63,8 +62,7 @@ public final class PhotoViewerActivity extends Activity {
             return insets;
         });
         setContentView(root);
-        getWindow().getInsetsController().setSystemBarsAppearance(0,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        WindowAppearance.edgeToEdge(getWindow(),true);
         loader.execute(()->loadPhoto(immediate!=null));
     }
 

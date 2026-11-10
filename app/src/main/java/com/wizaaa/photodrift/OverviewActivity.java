@@ -16,7 +16,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.GridView;
@@ -47,7 +46,12 @@ public final class OverviewActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);PageMotion.configure(this,false);trash=getIntent().getBooleanExtra("trash",false);restoredPosition=state==null?0:state.getInt("position");
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(getColor(R.color.canvas));
-        root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());root.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            root.setPadding(bars.left,bars.top,bars.right,0);
+            if(grid!=null)grid.setPadding(dp(12),dp(4),dp(12),dp(12)+bars.bottom);
+            return insets;
+        });
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(12),0,dp(20),0);
         ImageButton back=new ImageButton(this);back.setImageResource(R.drawable.ic_back);back.setImageTintList(ColorStateList.valueOf(AppAppearance.accent(this)));back.setBackgroundColor(Color.TRANSPARENT);back.setPadding(dp(12),dp(12),dp(12),dp(12));back.setContentDescription("返回");back.setOnClickListener(v->finish());header.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
         TextView title=new TextView(this);title.setText(trash?"待回收":"收藏");title.setTextSize(20);title.setTextColor(getColor(R.color.ink));header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
@@ -56,7 +60,7 @@ public final class OverviewActivity extends Activity {
         empty=new TextView(this);empty.setText("读取照片中…");empty.setTextSize(16);empty.setTextColor(getColor(R.color.secondary_ink));empty.setGravity(Gravity.CENTER);stage.addView(empty,new FrameLayout.LayoutParams(-1,-1));
         grid.setAdapter(new Tiles());grid.setOnItemClickListener((parent,view,position,id)->{setResult(RESULT_OK,new Intent().putExtra("photo_id",id).putExtra("trash",trash));finish();});setContentView(root);
         boolean dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        getWindow().getInsetsController().setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        WindowAppearance.edgeToEdge(getWindow(),dark);
         loader.execute(this::load);
     }
     private void load(){

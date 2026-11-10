@@ -38,7 +38,7 @@ final class ReviewNavigationChecks {
             await(()->!busy()&&!photos().isEmpty(),"initial scan");original=(PhotoDatabase)get("database");
             test.getTargetContext().deleteDatabase(name);isolated=new PhotoDatabase(test.getTargetContext(),name);isolated.merge(new ArrayList<>(photos()));
             for(Photo photo:photos())isolated.setStatus(photo.id,photo.id==favorite?2:1);
-            test.runOnMainSync(()->{try{field("database").set(activity,isolated);field("favoritesMode").setBoolean(activity,false);field("trashMode").setBoolean(activity,false);invokeScan(null);}catch(Exception e){throw new RuntimeException(e);}});
+            test.runOnMainSync(()->{try{field("database").set(activity,isolated);((ReviewHistory)get("reviewHistory")).clear();field("favoritesMode").setBoolean(activity,false);field("trashMode").setBoolean(activity,false);invokeScan(null);}catch(Exception e){throw new RuntimeException(e);}});
             await(()->!busy(),"completed library");require(current()==null&&pending().isEmpty(),"all previously handled photos remain completed");
             long first=create("new1",System.currentTimeMillis()),second=create("new2",System.currentTimeMillis());
             java.util.concurrent.CountDownLatch blocked=new java.util.concurrent.CountDownLatch(2);
@@ -49,6 +49,11 @@ final class ReviewNavigationChecks {
             test.runOnMainSync(()->{try{((SwipeCard)get("canvas")).animateAction("up");}catch(Exception e){throw new RuntimeException(e);}});
             require(!busy()&&current().id==shown,"a gesture before a cold photo loads is ignored without trapping the save/animation handoff");releaseImages.countDown();
             next();require(current()!=null&&current().id!=shown&&Set.of(first,second).contains(current().id),"next skips every old handled photo");
+            long secondShown=current().id;
+            for(int loop=0;loop<3;loop++){
+                previous();require(current()!=null&&current().id==shown,"B returns to the actual A photo after A was marked handled");
+                next();require(current()!=null&&current().id==secondShown,"A returns to B without skipping the handled photo");
+            }
             next();require(current()==null&&pending().isEmpty(),"two actions finish the new photos without resurfacing history");
             test.runOnMainSync(()->invokeScan(null));await(()->!busy(),"repeat refresh");require(current()==null,"refresh after completion stays completed");
             Set<Long> dated=Set.of(old,favorite,first,second);
@@ -73,6 +78,7 @@ final class ReviewNavigationChecks {
     private long create(String label,long date)throws Exception{ContentValues values=new ContentValues();values.put(MediaStore.Images.Media.DISPLAY_NAME,"photodrift-review-"+label+".jpg");values.put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg");values.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/PhotoDrift-QA");values.put(MediaStore.Images.Media.DATE_TAKEN,date);Uri uri=test.getTargetContext().getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);fixtures.add(uri);Bitmap bitmap=Bitmap.createBitmap(600,800,Bitmap.Config.ARGB_8888);bitmap.eraseColor(0xFF4C817D);try(OutputStream out=test.getTargetContext().getContentResolver().openOutputStream(uri)){bitmap.compress(Bitmap.CompressFormat.JPEG,90,out);}bitmap.recycle();
         return android.content.ContentUris.parseId(uri);}
     private void next()throws Exception{await(()->!busy()&&field("photoAvailable").getBoolean(activity)&&!((SwipeCard)get("canvas")).isTransitioning(),"card ready");test.runOnMainSync(()->{try{((SwipeCard)get("canvas")).animateAction("up");}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(350);await(()->!busy()&&!((SwipeCard)get("canvas")).isTransitioning(),"decision finished");}
+    private void previous()throws Exception{await(()->!busy()&&field("photoAvailable").getBoolean(activity)&&!((SwipeCard)get("canvas")).isTransitioning(),"previous card ready");test.runOnMainSync(()->{try{((SwipeCard)get("canvas")).animateAction("down");}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(350);await(()->!busy()&&!((SwipeCard)get("canvas")).isTransitioning(),"previous finished");}
     private void invokeScan(ReviewSelection selection){try{Method method=MainActivity.class.getDeclaredMethod("scan",ReviewSelection.class);method.setAccessible(true);method.invoke(activity,selection);}catch(Exception e){throw new RuntimeException(e);}}
     @SuppressWarnings("unchecked")private List<Photo> photos()throws Exception{return(List<Photo>)get("photos");}
     private String describe()throws Exception{StringBuilder out=new StringBuilder();for(Photo photo:photos())out.append(photo.id).append(":date=").append(photo.takenAt).append(",status=").append(photo.status).append(",pending=").append(photo.pending).append(";");return out.toString();}

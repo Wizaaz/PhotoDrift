@@ -50,13 +50,13 @@ prism.ColorScheme dockColorScheme(Color seed, Brightness brightness) {
           surfaceContainerHighest: lens,
         );
   }
-  if (!monochrome) return scheme;
   const ink = Color(0xff161616);
   return scheme.copyWith(
-    primary: ink,
+    primary: monochrome ? ink : scheme.primary,
+    surface: const Color(0xffffffff),
     onSurface: ink,
     onSurfaceVariant: ink,
-    surfaceBright: const Color(0xfffafafa),
+    surfaceBright: const Color(0xfff7f7f7),
     surfaceContainer: const Color(0xffeaeaea),
   );
 }

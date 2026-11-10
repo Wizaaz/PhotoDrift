@@ -21,7 +21,6 @@ import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -50,12 +49,15 @@ public final class MainActivity extends Activity {
     private volatile Size thumbnailSize = new Size(1080, 1440);
     private final DateFormat photoDate = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.CHINA);
     private final List<Photo> photos = new ArrayList<>();
+    private final ReviewHistory reviewHistory = new ReviewHistory();
     private PhotoSummary photoSummary;
     private String reviewAlbumId,reviewAlbumName;
     private int scopeTotal,scopeReviewed;
     private TextView scopeLabel, screenTitle;
     private PhotoDatabase database;
     private FrameLayout root;
+    private FrameLayout actionBar;
+    private int navigationInset;
     private LinearLayout metadata;
     private ActionDock actions;
     private FlutterDockHost flutterDock;
@@ -123,6 +125,7 @@ public final class MainActivity extends Activity {
         reviewAlbumId=getPreferences(MODE_PRIVATE).getString("review_album_id",null);
         reviewAlbumName=getPreferences(MODE_PRIVATE).getString("review_album_name",null);
         if (state != null) {
+            reviewHistory.restore(state.getLongArray("review_history"),state.getInt("review_history_position",-1));
             pendingTrashIds = state.getLongArray("pendingTrashIds");
             if (pendingTrashIds == null) pendingTrashIds = new long[0];
             favoritesMode = state.getBoolean("favoritesMode");
@@ -140,10 +143,9 @@ public final class MainActivity extends Activity {
         android.graphics.Rect window = getWindowManager().getCurrentWindowMetrics().getBounds();
         thumbnailSize = new Size(Math.max(1, window.width()), Math.max(1, window.height()));
         buildUi();
-        getWindow().getInsetsController().setSystemBarsAppearance(
-                (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES ? 0 :
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        WindowAppearance.edgeToEdge(getWindow(),
+                (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                        == android.content.res.Configuration.UI_MODE_NIGHT_YES);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
             if (busy || canvas.isTransitioning()) return;
             if (trashMode) toggleTrash();
@@ -155,6 +157,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
+        out.putLongArray("review_history",reviewHistory.snapshot());
+        out.putInt("review_history_position",reviewHistory.position());
         out.putLongArray("pendingTrashIds", pendingTrashIds);
         out.putBoolean("favoritesMode", favoritesMode);
         out.putBoolean("trashMode", trashMode);
@@ -223,10 +227,20 @@ public final class MainActivity extends Activity {
 
     private void buildUi() {
         root=new FrameLayout(this);root.setBackgroundColor(BG);
-        root.setClipChildren(true);root.setClipToPadding(true);
+        root.setClipChildren(true);root.setClipToPadding(false);
         root.setOnApplyWindowInsetsListener((v,insets) -> {
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            root.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
+            // The stage reaches the physical bottom edge. Only controls reserve the gesture area.
+            root.setPadding(bars.left,bars.top,bars.right,0);
+            if(navigationInset!=bars.bottom){
+                navigationInset=bars.bottom;
+                if(actionBar!=null){
+                    FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)actionBar.getLayoutParams();
+                    lp.bottomMargin=navigationInset;actionBar.setLayoutParams(lp);
+                }
+                if(deck!=null&&canvas!=null)fitCard(canvas,displayedImage);
+            }
+            return insets;
         });
         setContentView(root);
         boolean largeHeader=getResources().getConfiguration().fontScale>1.3f;
@@ -348,7 +362,7 @@ public final class MainActivity extends Activity {
         albumDetail.setMinHeight(dp(24));metadata.addView(albumDetail,albumLp);
         metadata.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot&&metadata.getParent()==deck)fitCard(canvas,displayedImage);});
         updateMediaAccess();
-        FrameLayout actionBar=new FrameLayout(this);actionBar.setClipChildren(false);actionBar.setClipToPadding(false);
+        actionBar=new FrameLayout(this);actionBar.setClipChildren(false);actionBar.setClipToPadding(false);
         boolean landscape=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         int dockWidth=dp(landscape?312:ActionDock.MAX_WIDTH_DP);
         int dockHeight=actionHeight()+dp(2*ActionDock.PADDING_DP);
@@ -382,7 +396,9 @@ public final class MainActivity extends Activity {
                 Gravity.BOTTOM | (landscape ? Gravity.END : Gravity.CENTER_HORIZONTAL));
         flutterDock.setTranslationY(dp(13));
         actionBar.addView(flutterDock, flutterParams);
-        root.addView(actionBar,new FrameLayout.LayoutParams(-1,dockHeight+dp(16),Gravity.BOTTOM));renderActions();
+        FrameLayout.LayoutParams actionBarParams=new FrameLayout.LayoutParams(-1,dockHeight+dp(16),Gravity.BOTTOM);
+        actionBarParams.bottomMargin=navigationInset;
+        root.addView(actionBar,actionBarParams);renderActions();
         if(landscape){
             deck.removeView(metadata);
             metadata.setOrientation(LinearLayout.VERTICAL);metadata.setGravity(Gravity.START);metadata.setPadding(dp(18),dp(12),dp(18),dp(12));
@@ -419,6 +435,7 @@ public final class MainActivity extends Activity {
     }
 
     private void setAlbumScope(AlbumGroups.Album album){
+        reviewHistory.clear();
         reviewAlbumId=album==null?null:album.id;reviewAlbumName=album==null?null:album.name;
         getPreferences(MODE_PRIVATE).edit().putString("review_album_id",reviewAlbumId).putString("review_album_name",reviewAlbumName).apply();invalidatePhotoSummary();
     }
@@ -590,6 +607,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showPermission() {
+        reviewHistory.clear();
         thumbnails.evictAll();
         photos.clear(); current = -1; favoritesMode = false; trashMode = false;
         invalidatePhotoSummary();
@@ -670,8 +688,8 @@ public final class MainActivity extends Activity {
                 invalidatePhotoSummary();
                 long savedId = getPreferences(MODE_PRIVATE).getLong("current_photo", previousId);
                 current = indexOf(savedId);
-                if (current < 0 || !inReviewScope(photos.get(current)) || !photos.get(current).pending || photos.get(current).status == 3 || SwipeDecision.queued(photos.get(current).status)) current = nextPending(-1);
-                if(selection!=null&&selectedCount>0){favoritesMode=false;trashMode=false;current=nextPending(-1);}
+                if (current < 0 || !inReviewScope(photos.get(current)) || (!photos.get(current).pending&&!reviewHistory.isCurrent(savedId)) || photos.get(current).status == 3 || SwipeDecision.queued(photos.get(current).status)) current = nextPending(-1);
+                if(selection!=null&&selectedCount>0){reviewHistory.clear();favoritesMode=false;trashMode=false;current=nextPending(-1);}
                 favoriteIndex = Math.min(favoriteIndex, Math.max(0, favoritePhotos().size() - 1));
                 trashIndex = Math.min(trashIndex, Math.max(0, queuedPhotos().size() - 1));
                 applyOverviewSelection();
@@ -697,7 +715,31 @@ public final class MainActivity extends Activity {
     }
 
     private int nextReview(int after) {
+        java.util.OptionalLong forward=reviewHistory.neighbor(1,this::availableInReview);
+        if(forward.isPresent()&&forward.getAsLong()!=ReviewHistory.END)return indexOf(forward.getAsLong());
         return nextPending(after);
+    }
+
+    private boolean availableInReview(long id) {
+        Photo photo=summary().byId.get(id);
+        return photo!=null&&reviewable(photo);
+    }
+
+    private boolean reviewable(Photo photo) {
+        return inReviewScope(photo)&&photo.status!=3&&!SwipeDecision.queued(photo.status);
+    }
+
+    private int previousReview() {
+        java.util.OptionalLong previous=reviewHistory.neighbor(-1,this::availableInReview);
+        if(previous.isPresent())return indexOf(previous.getAsLong());
+        for(int i=(current<0?photos.size():current)-1;i>=0;i--)
+            if(reviewable(photos.get(i)))return i;
+        return -1;
+    }
+
+    private void advanceReview() {
+        current=nextReview(current);
+        reviewHistory.forwardTo(current<0?ReviewHistory.END:photos.get(current).id);
     }
 
     private void preparePreviews() {
@@ -712,9 +754,8 @@ public final class MainActivity extends Activity {
         } else {
             int next = current >= 0 ? nextReview(current) : -1;
             if (next >= 0) nextPreview = photos.get(next);
-            for (int i = (current < 0 ? photos.size() : current) - 1; i >= 0; i--) {
-                if (inReviewScope(photos.get(i))&&photos.get(i).status != 3 && !SwipeDecision.queued(photos.get(i).status)) { previousPreview = photos.get(i); break; }
-            }
+            int previous=previousReview();
+            if(previous>=0)previousPreview=photos.get(previous);
         }
         previousAvailable = previousPreview != null;
     }
@@ -724,7 +765,7 @@ public final class MainActivity extends Activity {
         boolean captionInDeck=metadata==null||metadata.getParent()==deck;
         int metaHeight=captionInDeck?(metadata==null?dp(32):Math.max(dp(32),metadata.getMeasuredHeight())):0;
         boolean portrait=getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        int insetTop=headerHeight()+dp(portrait?8:4),insetBottom=portrait?actionHeight()+dp(30):dp(12);
+        int insetTop=headerHeight()+dp(portrait?8:4),insetBottom=navigationInset+(portrait?actionHeight()+dp(30):dp(12));
         int contentHeight=Math.max(1,deck.getHeight()-insetTop-insetBottom);
         int availableWidth = Math.max(1,deck.getWidth()-dp(portrait?32:368)), availableHeight = Math.max(1,contentHeight-metaHeight-dp(24));
         int width = availableWidth, height = availableHeight;
@@ -783,10 +824,11 @@ public final class MainActivity extends Activity {
     }
 
     private float previewOrigin(String direction) {
-        android.graphics.RectF bounds=photoViewport();
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)backCard.getLayoutParams();
-        float center=lp.topMargin+lp.height/2f;
-        return "down".equals(direction)?bounds.top-center-lp.height/2f-dp(20):bounds.bottom-center+lp.height/2f+dp(20);
+        float currentCenter=canvas.getTop()+canvas.getHeight()/2f;
+        float previewCenter=lp.topMargin+lp.height/2f;
+        float separation=(canvas.getHeight()+lp.height)/2f+dp(24);
+        return currentCenter-previewCenter+("down".equals(direction)?-separation:separation);
     }
 
     private void updateBackdrop(String direction,float progress) {
@@ -805,7 +847,7 @@ public final class MainActivity extends Activity {
         if(!bindPreview(direction))return;
         backCard.animate().cancel();backCard.animate().setStartDelay(0);backCard.setVisibility(View.VISIBLE);
         setPreviewScale(.94f + .04f * progress);
-        backCard.setRotation(0);backCard.setTranslationX(0);backCard.setAlpha(1);
+        backCard.setRotation(0);backCard.setTranslationX(0);backCard.setAlpha(Math.min(1,progress*2.5f));
         backCard.setTranslationY(previewOrigin(direction)+canvas.getTranslationY());
     }
 
@@ -817,7 +859,7 @@ public final class MainActivity extends Activity {
         backCard.animate().cancel();backCard.setVisibility(View.VISIBLE);backCard.setRotation(0);
         if(browsing){
             backCard.setTranslationY(previewOrigin(direction)+canvas.getTranslationY());
-            backCard.setTranslationX(0);setPreviewScale(.94f + .04f * dragProgress);backCard.setAlpha(1);
+            backCard.setTranslationX(0);setPreviewScale(.94f + .04f * dragProgress);backCard.setAlpha(Math.min(1,dragProgress*2.5f));
         }else{
             backCard.setTranslationX(0);backCard.setTranslationY(dp(14));setPreviewScale(.93f);backCard.setAlpha(0);
         }
@@ -998,6 +1040,8 @@ public final class MainActivity extends Activity {
     }
 
     private void render() {
+        if(!favoritesMode&&!trashMode)
+            reviewHistory.show(current>=0&&current<photos.size()?photos.get(current).id:ReviewHistory.END);
         ((ToolCapsule)overviewButton.getParent()).setMode(trashMode?2:favoritesMode?1:0);
         photoAvailable = false;
         preparePreviews();
@@ -1105,10 +1149,8 @@ public final class MainActivity extends Activity {
     }
 
     private void previous() {
-        int start = current < 0 ? photos.size() : current;
-        for (int i = start - 1; i >= 0; i--) {
-            if (inReviewScope(photos.get(i))&&photos.get(i).status != 3 && !SwipeDecision.queued(photos.get(i).status)) { current = i; render(); return; }
-        }
+        int previous=previousReview();
+        if(previous>=0){reviewHistory.backTo(photos.get(previous).id);current=previous;render();return;}
         Toast.makeText(this, "已经是这一轮的第一张", Toast.LENGTH_SHORT).show();
         render();
     }
@@ -1278,7 +1320,7 @@ public final class MainActivity extends Activity {
             if (trashIndex >= queuedPhotos().size()) trashIndex = 0;
         } else if (favoritesMode) {
             if (favoriteIndex >= favoritePhotos().size()) favoriteIndex = 0;
-        } else current = nextReview(current);
+        } else advanceReview();
         render();
     }
 
@@ -1379,7 +1421,7 @@ public final class MainActivity extends Activity {
                 } else if (favoritesMode) {
                     if (favoriteIndex >= favoritePhotos().size()) favoriteIndex = 0;
                 } else {
-                    current = nextReview(current);
+                    advanceReview();
                 }
                 render();
             });
