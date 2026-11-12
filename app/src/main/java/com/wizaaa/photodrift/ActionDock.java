@@ -38,15 +38,14 @@ final class ActionDock extends LinearLayout {
     private float center, raised, slotWidth, requestedLift;
     private float touchStart;
     private final int touchSlop;
-    private PhotoActionButton pressed, selected, dragTarget;
+    private PhotoActionButton pressed, dragTarget;
     private boolean navigationStyle, dragging;
     private final Runnable drop = new Runnable() {
         @Override public void run() {
-            boolean arrived = selected == null || Math.abs(center - midpoint(selected)) <= slotWidth * .04f;
-            if (requestedLift == 1 && (raised < .975f || !arrived)) {
+            if (requestedLift == 1 && raised < .975f) {
                 postOnAnimation(this);
             } else {
-                moveLens(selected, 0, false);
+                moveLens(null, 0, false);
             }
         }
     };
@@ -86,24 +85,11 @@ final class ActionDock extends LinearLayout {
 
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
-        if (!navigationStyle) return;
-        if (selected == null) {
-            selected = (PhotoActionButton) getChildAt(getChildCount() - 1);
-            selected.setSelected(true);
-        }
-        if (changed || slotWidth == 0) {
+        if (navigationStyle && getChildCount() > 0 && (changed || slotWidth == 0)) {
             travel.cancel();
-            center = midpoint(selected);
-            slotWidth = selected.getWidth();
+            center = getWidth() / 2f;
+            slotWidth = getChildAt(0).getWidth();
         }
-    }
-
-    void select(PhotoActionButton button) {
-        if (!navigationStyle || selected == button) return;
-        if (selected != null) selected.setSelected(false);
-        selected = button;
-        selected.setSelected(true);
-        if (!dragging && pressed == null && requestedLift == 0) moveLens(selected, 0, false);
     }
 
     void feedback(String direction, float progress) {
@@ -117,7 +103,7 @@ final class ActionDock extends LinearLayout {
         if (!dragging && pressed == null && (target != null || requestedLift > 0)) {
             removeCallbacks(drop);
             if (target != null && progress > 0) moveLens(target, progress, true);
-            else moveLens(selected, 0, false);
+            else moveLens(null, 0, false);
         }
     }
 
@@ -131,14 +117,13 @@ final class ActionDock extends LinearLayout {
         } else if (pressed == button) {
             pressed = null;
             retarget(shellPress, 0);
-            settleToSelection();
+            settleLens();
         }
     }
 
-    private void settleToSelection() {
-        if (selected != null) moveCenter(midpoint(selected), false);
+    private void settleLens() {
         if (ValueAnimator.areAnimatorsEnabled()) postOnAnimation(drop);
-        else moveLens(selected, 0, false);
+        else moveLens(null, 0, false);
     }
 
     private void moveLens(PhotoActionButton target, float amount, boolean follow) {
@@ -200,7 +185,7 @@ final class ActionDock extends LinearLayout {
                 if (dragTarget != null) dragTarget.feedback(0);
                 dragTarget = null;
                 if (target != null) target.performClick();
-                settleToSelection();
+                settleLens();
             }
         }
         return true;
@@ -280,8 +265,16 @@ final class ActionDock extends LinearLayout {
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if ((!navigationStyle && raised <= .001f) || slotWidth == 0) return;
+        if (slotWidth == 0) return;
         float amount = Math.max(0, Math.min(1.08f, raised));
+        if (amount <= .001f) {
+            if (navigationStyle) {
+                for (int i = 0; i < getChildCount(); i++) {
+                    ((PhotoActionButton) getChildAt(i)).paintLens(0, 0);
+                }
+            }
+            return;
+        }
         float growth = dp(16) * amount;
         float stretch = navigationStyle ? jellyAmount.getValue() : 0;
         float width = (slotWidth + dp(8) + growth) * (1 + stretch);
@@ -290,7 +283,7 @@ final class ActionDock extends LinearLayout {
         lensBounds.set(center - width / 2, middle - height / 2,
                 center + width / 2, middle + height / 2);
         ContinuousCorner.set(lensPath, lensBounds, height / 2);
-        lens.setAlpha(navigationStyle ? 255 : Math.round(255 * Math.min(1, amount * 2.2f)));
+        lens.setAlpha(Math.round(255 * Math.min(1, amount * 2.2f)));
         canvas.drawPath(lensPath, lens);
         if (navigationStyle) {
             float inkHalf = dp(14);
@@ -300,7 +293,7 @@ final class ActionDock extends LinearLayout {
                 float overlap = Math.min(lensBounds.right, x + inkHalf)
                         - Math.max(lensBounds.left, x - inkHalf);
                 float coverage = Math.max(0, Math.min(1, overlap / (2 * inkHalf)));
-                button.paintLens(coverage, amount * coverage);
+                button.paintLens(Math.min(1, amount) * coverage, amount * coverage);
             }
         }
     }

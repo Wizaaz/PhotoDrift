@@ -103,11 +103,6 @@ final class PhotoActionButton extends LinearLayout {
         updateHighlight(dragProgress > 0);
     }
 
-    @Override public boolean performClick() {
-        if (isEnabled() && getParent() instanceof ActionDock dock) dock.select(this);
-        return super.performClick();
-    }
-
     @Override public void setSelected(boolean selected) {
         super.setSelected(selected);
         if (icon != null) applyHighlight(highlight);

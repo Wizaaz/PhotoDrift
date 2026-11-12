@@ -6,8 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/icons/icons.dart';
-import 'package:prism_ui/navigation_dock.dart';
 import 'package:prism_ui/theme_data.dart' as prism;
+
+import 'src/prism/navigation_dock.dart';
 
 const _channel = MethodChannel('photodrift/navigation_dock');
 
@@ -116,11 +117,7 @@ class _PhotoDockState extends State<PhotoDock> {
   ];
 
   final _dockKey = GlobalKey();
-  late int _selected = (widget.initial['selected'] as int?) ?? 3;
   late int _enabled = (widget.initial['enabled'] as int?) ?? 0;
-  int? _repeatPointer;
-  Offset? _repeatOrigin;
-  int _activation = 0;
   final _clock = Stopwatch()..start();
   Offset? _previewPosition;
   int? _directPointer;
@@ -133,13 +130,6 @@ class _PhotoDockState extends State<PhotoDock> {
       switch (call.method) {
         case 'enabled':
           _enabled = call.arguments as int;
-        case 'selected':
-          final index = call.arguments as int;
-          if (index >= 0 &&
-              index < _destinations.length &&
-              index != _selected) {
-            setState(() => _selected = index);
-          }
         case 'preview':
           final args = call.arguments as List<Object?>;
           _preview(args[0] as int, (args[1] as num).toDouble());
@@ -158,24 +148,10 @@ class _PhotoDockState extends State<PhotoDock> {
 
   Future<void> _activate(int index) async {
     if ((_enabled & (1 << index)) == 0) return;
-    final activation = ++_activation;
-    final accepted = await _channel.invokeMethod<bool>('activate', index);
-    if (mounted &&
-        activation == _activation &&
-        accepted == true &&
-        _selected != index) {
-      setState(() => _selected = index);
-    }
+    await _channel.invokeMethod<bool>('activate', index);
   }
 
-  ({
-    RenderBox box,
-    double left,
-    double width,
-    double pitch,
-    double inset,
-    double barBottom,
-  })?
+  ({RenderBox box, double left, double pitch, double inset, double barBottom})?
   _layout() {
     final dockContext = _dockKey.currentContext;
     if (dockContext == null) return null;
@@ -192,7 +168,6 @@ class _PhotoDockState extends State<PhotoDock> {
     return (
       box: box,
       left: left,
-      width: width,
       pitch: actualPitch,
       inset: inset,
       barBottom:
@@ -200,21 +175,6 @@ class _PhotoDockState extends State<PhotoDock> {
           (NavigationDock.insetOf(dockContext) -
               NavigationDock.heightOf(dockContext)),
     );
-  }
-
-  // Upstream skips repeat taps on its current tab. Photo actions can repeat.
-  int? _slotAt(Offset point) {
-    final layout = _layout();
-    if (layout == null) return null;
-    final local = layout.box.globalToLocal(point);
-    if (local.dx < layout.left ||
-        local.dx >= layout.left + layout.width ||
-        local.dy < 8 ||
-        local.dy >= layout.barBottom)
-      return null;
-    return ((local.dx - layout.left - 4 - layout.inset) / layout.pitch)
-        .floor()
-        .clamp(0, 3);
   }
 
   void _preview(int index, double progress) {
@@ -232,17 +192,16 @@ class _PhotoDockState extends State<PhotoDock> {
       ),
     );
 
-    final origin = slot(_selected);
-    final position = Offset.lerp(origin, slot(index), progress.clamp(0, 1))!;
+    final position = slot(index);
     final binding = GestureBinding.instance;
     final viewId = View.of(context).viewId;
     if (_previewPosition == null) {
-      _previewPosition = origin;
+      _previewPosition = position;
       binding.handlePointerEvent(
         PointerDownEvent(
           pointer: _previewPointer,
           viewId: viewId,
-          position: origin,
+          position: position,
           timeStamp: _clock.elapsed,
         ),
       );
@@ -276,11 +235,6 @@ class _PhotoDockState extends State<PhotoDock> {
     );
   }
 
-  void _clearRepeat() {
-    _repeatPointer = null;
-    _repeatOrigin = null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final dark = widget.initial['dark'] == true;
@@ -309,35 +263,19 @@ class _PhotoDockState extends State<PhotoDock> {
                     onPointerDown: (event) {
                       if (event.pointer == _previewPointer) return;
                       _directPointer = event.pointer;
-                      if (_slotAt(event.position) == _selected) {
-                        _repeatPointer = event.pointer;
-                        _repeatOrigin = event.position;
-                      }
-                    },
-                    onPointerMove: (event) {
-                      if (event.pointer == _repeatPointer &&
-                          (event.position - _repeatOrigin!).distance >
-                              kTouchSlop) {
-                        _clearRepeat();
-                      }
                     },
                     onPointerCancel: (event) {
                       if (event.pointer == _directPointer)
                         _directPointer = null;
-                      if (event.pointer == _repeatPointer) _clearRepeat();
                     },
                     onPointerUp: (event) {
                       if (event.pointer == _directPointer)
                         _directPointer = null;
-                      if (event.pointer != _repeatPointer) return;
-                      _clearRepeat();
-                      if (_slotAt(event.position) == _selected)
-                        unawaited(_activate(_selected));
                     },
                     child: NavigationDock(
                       key: _dockKey,
                       destinations: _destinations,
-                      selectedIndex: _selected,
+                      selectedIndex: -1,
                       onSelected: (index) => unawaited(_activate(index)),
                     ),
                   ),

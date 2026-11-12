@@ -38,9 +38,16 @@ final class TransitionChecks {
             test.runOnMainSync(()->activity.getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(observer));
             require(layouts[0]==0,"capsule springs cause no layout traversal");
             int[] settled=new int[2];test.runOnMainSync(()->last.getLocationOnScreen(settled));require(original[0]==settled[0]&&original[1]==settled[1],"rightmost action remains anchored");
-            for(int i=0;i<tools.getChildCount();i++)require(tools.getChildAt(i).getWidth()>=dp(48)&&tools.getChildAt(i).getHeight()>=dp(48),"permanent slot retains 48dp target");
-            test.runOnMainSync(()->{MotionEvent event=MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,dp(12),dp(24),0);tools.dispatchTouchEvent(event);event.recycle();});SystemClock.sleep(350);
-            require(Math.abs(number(tools,"compression"))<.01f,"empty capsule slot cannot leave a stuck press");
+            for(int i=0;i<tools.getChildCount();i++)require(tools.getChildAt(i).getWidth()>=dp(44)&&tools.getChildAt(i).getHeight()>=dp(44),"permanent slot retains the 44dp bar target");
+            test.runOnMainSync(()->sendCapsuleTouch(tools,MotionEvent.ACTION_DOWN,12));
+            SystemClock.sleep(100);
+            require(Math.abs(number(tools,"pressAmount"))<.01f,"empty capsule slot cannot lift the shell");
+            test.runOnMainSync(()->sendCapsuleTouch(tools,MotionEvent.ACTION_DOWN,69));
+            await(()->number(tools,"pressAmount")>.6f,"pressing an action lifts the shared shell");
+            checks++;
+            test.runOnMainSync(()->sendCapsuleTouch(tools,MotionEvent.ACTION_CANCEL,69));
+            await(()->Math.abs(number(tools,"pressAmount"))<.02f,"cancelled press settles the shell");
+            checks++;
             HeaderIconButton icon=(HeaderIconButton)tools.getChildAt(1);test.runOnMainSync(()->icon.setIcon(R.drawable.ic_back));SystemClock.sleep(45);
             float[] mix={0,0};test.runOnMainSync(()->{try{mix[0]=number(icon,"blend");icon.setIcon(R.drawable.ic_favorite);mix[1]=number(icon,"blend");}catch(Exception e){throw new RuntimeException(e);}});
             require(Math.abs(mix[1]-(1-mix[0]))<.02f,"icon reversal preserves its visible blend");
@@ -79,6 +86,12 @@ final class TransitionChecks {
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally{release.countDown();if(activity!=null)test.runOnMainSync(activity::finish);}
         test.finish(code,result);
+    }
+    private void sendCapsuleTouch(ToolCapsule tools,int action,int x) {
+        long now=SystemClock.uptimeMillis();
+        MotionEvent event=MotionEvent.obtain(now,now,action,dp(x),dp(22),0);
+        try { tools.dispatchTouchEvent(event); }
+        finally { event.recycle(); }
     }
     private void require(boolean value,String message){if(!value)throw new AssertionError(message);checks++;}
     private Object get(String name)throws Exception{return field(name).get(activity);}

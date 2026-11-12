@@ -10,8 +10,8 @@ android {
         applicationId 'com.wizaaa.photodrift'
         minSdk 36
         targetSdk 37
-        versionCode 22
-        versionName '0.9.7'
+        versionCode 24
+        versionName '0.9.8-preview.2'
         testInstrumentationRunner 'com.wizaaa.photodrift.ViewerTestRunner'
     }
 

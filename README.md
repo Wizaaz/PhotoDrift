@@ -11,7 +11,7 @@
 | 右滑 | 回收当前照片 | 回收当前照片 |
 | 左滑 | 喜欢当前照片 | 保持喜欢并浏览下一张 |
 
-底部有同等功能的操作按钮。上下浏览保留已有的收藏状态；第一张下滑会回弹。通过右上角“更多 → 免确认回收”进入系统媒体管理设置，开启后右滑直接放入系统回收站，不再逐张确认。没有开启时，右滑加入本机的“待回收”队列，最后点“全部回收”才弹出一次系统批量确认。队列中点“撤回这张”可恢复原状态，左滑可改为喜欢；取消批量确认会保留队列和原照片。超过 1000 张时分批处理。
+底部有同等功能的操作按钮，胶囊只在当前动作进行时显示。上下浏览保留已有的收藏状态，第一张下滑会回弹。右滑会把照片暂存到应用的“待回收”队列，原图仍留在相册。之后可打开“待回收”，点“全部回收”并通过一次系统批量确认，把照片移入系统回收站。队列中点“撤回这张”可恢复原状态，左滑可改为喜欢。取消批量确认会保留队列和原照片。超过 1000 张时分批处理。
 
 左滑喜欢会通过 Android 16 新增的 `MediaStore.markIsFavoriteStatus` 写入系统 `IS_FAVORITE`；取消收藏也会取消系统标记。需要允许访问所有照片，无需逐张确认；仅授权所选照片时，系统可能拒绝同步，此时保留原照片并提示。历史应用内收藏保留，不会自动批量改写系统相册。小米相册是否将系统标记显示在“喜欢”中，需要澎湃 OS 4.0 真机验证，当前没有可靠的公开小米接口可保证这一点。收藏照片撤回回收时会恢复收藏状态。
 
@@ -45,7 +45,7 @@
 
 项目使用 Java、Android 原生 View、MediaStore、SQLite 和 Google AndroidX DynamicAnimation。整理页的底栏通过 Flutter add-to-app 加载 [prism_ui 的 NavigationDock](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/navigation_dock.dart)。首次构建需要下载工具和依赖，应用运行时不需要联网。
 
-底栏上游版本记录在 `flutter_dock/pubspec.lock`，其代码适用 [prism_ui 的 GPL-3.0 许可证](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/LICENSE)。
+底栏上游版本记录在 `flutter_dock/pubspec.lock`。PhotoDrift 在 `flutter_dock/lib/src/prism/` 的底栏副本中增加了无选中状态，沿用 [prism_ui 的 GPL-3.0 许可证](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/LICENSE)。
 
 ### Windows 命令行构建
 

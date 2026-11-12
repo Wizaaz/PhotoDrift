@@ -83,7 +83,6 @@ def adaptations():
 
 def main():
     qa.check(qa.adb("shell", "getprop", "ro.kernel.qemu").strip() == "1" and "PhotoDrift_API37" in qa.adb("emu", "avd", "name"), "dedicated disposable AVD")
-    qa.adb("shell", "appops", "set", qa.APP, "MANAGE_MEDIA", "deny")
     qa.launch()
     used = set()
     favorites, queued = [], []

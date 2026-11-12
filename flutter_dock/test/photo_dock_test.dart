@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:photodrift_dock/main.dart';
-import 'package:prism_ui/navigation_dock.dart';
+import 'package:photodrift_dock/src/prism/navigation_dock.dart';
 import 'package:prism_ui/surface.dart';
 
 void main() {
@@ -84,14 +84,13 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-      await tester.pumpWidget(
-        const PhotoDock(initial: {'enabled': 15, 'selected': 3}),
-      );
+      await tester.pumpWidget(const PhotoDock(initial: {'enabled': 15}));
       await tester.pumpAndSettle();
       final lens = find.byWidgetPredicate(
         (widget) => widget.runtimeType.toString() == '_Lens',
       );
-      final resting = tester.getRect(lens);
+      double opacity() => (tester.widget(lens) as dynamic).opacity as double;
+      expect(opacity(), 0);
 
       Future<void> preview(int slot, double progress) async {
         await messenger.handlePlatformMessage(
@@ -106,19 +105,30 @@ void main() {
       for (int slot = 0; slot < 4; slot++) {
         await preview(slot, 1);
         final held = tester.getRect(lens);
-        expect(held.height, greaterThan(resting.height));
+        expect(opacity(), greaterThan(.95));
         if (previousCenter != null)
           expect(held.center.dx, greaterThan(previousCenter));
         previousCenter = held.center.dx;
       }
       await preview(-1, 0);
-      expect(tester.getRect(lens), resting);
+      expect(opacity(), 0);
+      // Each action fades out on its own slot, before the next action starts.
+      for (final index in [2, 3]) {
+        await preview(index, 1);
+        final held = tester.getRect(lens);
+        await preview(-1, 0);
+        expect(opacity(), 0);
+        expect(tester.getRect(lens).center.dx, closeTo(held.center.dx, 8));
+      }
+      await preview(0, .7);
+      await preview(-1, 0);
+      expect(opacity(), 0);
       expect(actions, isEmpty);
     },
   );
 
   testWidgets(
-    'the upstream dock opens a different action and repeats the selected action',
+    'the action dock supports consecutive taps without a selected slot',
     (tester) async {
       tester.view.padding = FakeViewPadding(
         bottom: 36 * tester.view.devicePixelRatio,
@@ -134,11 +144,15 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-      await tester.pumpWidget(
-        const PhotoDock(initial: {'enabled': 15, 'selected': 3}),
-      );
+      await tester.pumpWidget(const PhotoDock(initial: {'enabled': 15}));
       await tester.pumpAndSettle();
       expect(find.byType(NavigationDock), findsOneWidget);
+      expect(
+        tester
+            .widget<NavigationDock>(find.byType(NavigationDock))
+            .selectedIndex,
+        -1,
+      );
       final bar = tester.getRect(find.byType(FloatingNavigationBar));
       expect(
         bar.bottom,

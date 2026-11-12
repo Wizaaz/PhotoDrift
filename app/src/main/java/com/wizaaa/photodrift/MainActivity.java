@@ -15,7 +15,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
-import android.provider.Settings;
 import android.util.Size;
 import android.util.LruCache;
 import android.view.Gravity;
@@ -54,6 +53,7 @@ public final class MainActivity extends Activity {
     private String reviewAlbumId,reviewAlbumName;
     private int scopeTotal,scopeReviewed;
     private TextView scopeLabel, screenTitle;
+    private ReviewProgressStrip progressStrip;
     private PhotoDatabase database;
     private FrameLayout root;
     private FrameLayout actionBar;
@@ -95,8 +95,6 @@ public final class MainActivity extends Activity {
     private int trashIndex = 0;
     private boolean busy = false;
     private long[] pendingTrashIds = new long[0];
-    private boolean returningFromSettings;
-    private boolean mediaManagementAllowed;
     private boolean photoAvailable;
     private boolean detailsOpened;
     private PendingSwipe pendingSwipe;
@@ -112,7 +110,10 @@ public final class MainActivity extends Activity {
         boolean animationFinished;
         Boolean saved;
         String errorMessage;
-        PendingSwipe(Photo photo, int status) { this.photo = photo; this.status = status; }
+        PendingSwipe(Photo photo, int status) {
+            this.photo = photo;
+            this.status = status;
+        }
     }
 
     @Override protected void attachBaseContext(android.content.Context base) {
@@ -132,7 +133,6 @@ public final class MainActivity extends Activity {
             trashMode = state.getBoolean("trashMode");
             favoriteIndex = state.getInt("favoriteIndex");
             trashIndex = state.getInt("trashIndex");
-            returningFromSettings = state.getBoolean("returningFromSettings");
             pendingOverviewId = state.getLong("pendingOverviewId",-1);
             ArrayList<String> selection=state.getStringArrayList("pendingSelectionUris");
             if(selection!=null)pendingSelectionUris=selection;
@@ -164,7 +164,6 @@ public final class MainActivity extends Activity {
         out.putBoolean("trashMode", trashMode);
         out.putInt("favoriteIndex", favoriteIndex);
         out.putInt("trashIndex", trashIndex);
-        out.putBoolean("returningFromSettings", returningFromSettings);
         out.putLong("pendingOverviewId",pendingOverviewId);
         out.putStringArrayList("pendingSelectionUris",pendingSelectionUris);
         super.onSaveInstanceState(out);
@@ -173,12 +172,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (flutterDock != null) flutterDock.resumeDock();
-        updateMediaAccess();
         if (!hasAccess() && !photos.isEmpty()) showPermission();
-        if (returningFromSettings) {
-            returningFromSettings = false;
-            if (hasAccess()) scan(); else showPermission();
-        }
         if (detailsOpened && !busy) {
             detailsOpened = false;
             Photo returning=currentPhoto();
@@ -252,6 +246,7 @@ public final class MainActivity extends Activity {
         boolean largeHeader=getResources().getConfiguration().fontScale>1.3f;
         LinearLayout header=new LinearLayout(this);header.setOrientation(largeHeader?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         header.setGravity(largeHeader?Gravity.END:Gravity.CENTER_VERTICAL);
+        header.setClipChildren(false);
         FrameLayout.LayoutParams headerLp=new FrameLayout.LayoutParams(-1,headerHeight()-dp(6),Gravity.TOP);
         headerLp.setMargins(dp(16),dp(6),dp(16),0);
         root.addView(header,headerLp);
@@ -266,6 +261,11 @@ public final class MainActivity extends Activity {
         screenTitle.setVisibility(View.GONE);
         progressGroup.addView(screenTitle,new LinearLayout.LayoutParams(-1,-2));
         progressGroup.addView(counter,new LinearLayout.LayoutParams(-1,-2));
+        progressStrip = new ReviewProgressStrip(this);
+        LinearLayout.LayoutParams stripLayout = new LinearLayout.LayoutParams(dp(66), dp(3));
+        stripLayout.topMargin = dp(3);
+        stripLayout.bottomMargin = dp(1);
+        progressGroup.addView(progressStrip, stripLayout);
         scopeLabel=label("",12,MUTED,false);scopeLabel.setSingleLine(true);scopeLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         progressGroup.addView(scopeLabel,new LinearLayout.LayoutParams(-1,-2));scopeLabel.setVisibility(View.GONE);
         overviewButton=iconButton(R.drawable.ic_grid,"总览",WHITE,Color.TRANSPARENT,48);
@@ -285,7 +285,7 @@ public final class MainActivity extends Activity {
         trashCount.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams countLp=new FrameLayout.LayoutParams(-2,dp(15),Gravity.TOP|Gravity.END);countLp.topMargin=dp(3);countLp.setMarginEnd(dp(2));
         trashControl.addView(trashCount,countLp);
-        ImageButton more=iconButton(R.drawable.ic_more,"更多",WHITE,Color.TRANSPARENT,48);more.setOnClickListener(v -> showMenu(more));
+        ImageButton more=iconButton(R.drawable.ic_more,"更多",WHITE,Color.TRANSPARENT,48);more.setOnClickListener(v -> showMenu());
         tools.addView(more,new LinearLayout.LayoutParams(dp(46),dp(44)));
         tools.setMode(0);
         deck=new PhotoStage(this);((PhotoStage)deck).setForegroundCard(()->canvas);deck.setClipChildren(true);deck.setClipToPadding(true);
@@ -320,12 +320,12 @@ public final class MainActivity extends Activity {
             }
             @Override public String caption(String direction) {
                 if (trashMode) return "left".equals(direction) ? "收藏" : "right".equals(direction) ? "待回收" : "up".equals(direction) ? "下一张" : "上一张";
-                if (favoritesMode) return "right".equals(direction) ? trashCaption() :
+                if (favoritesMode) return "right".equals(direction) ? "待回收" :
                         "left".equals(direction) ? "已收藏" : "up".equals(direction) ? "下一张" : "上一张";
                 switch (direction) {
                     case "left": return "收藏";
                     case "down": return previousAvailable ? "上一张" : "第一张";
-                    case "right": return trashCaption();
+                    case "right": return "待回收";
                     default: return "下一张";
                 }
             }
@@ -367,7 +367,6 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams albumLp=new LinearLayout.LayoutParams(largeText?-1:-2,-2);if(!largeText)albumLp.setMarginStart(dp(12));
         albumDetail.setMinHeight(dp(24));metadata.addView(albumDetail,albumLp);
         metadata.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot&&metadata.getParent()==deck)fitCard(canvas,displayedImage);});
-        updateMediaAccess();
         actionBar=new FrameLayout(this);actionBar.setClipChildren(false);actionBar.setClipToPadding(false);
         boolean landscape=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         int dockWidth=dp(landscape?312:ActionDock.MAX_WIDTH_DP);
@@ -428,13 +427,12 @@ public final class MainActivity extends Activity {
         return button;
     }
 
-    private void showMenu(View anchor) {
+    private void showMenu() {
         if (busy || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
-        PhotoMenu.show(this, anchor, MediaStore.canManageMedia(this), action -> {
+        PhotoMenu.show(this, action -> {
             if (action == 4) AppearanceDialog.show(this);
             else if(action==6){if(hasAccess())AlbumDialog.show(this,photos,reviewAlbumId,this::selectAlbum);else requestAccess();}
             else if(action==5){if(hasAccess())DateRangeDialog.show(this,(start,end)->{setAlbumScope(null);scan(new ReviewSelection(start,end));});else requestAccess();}
-            else if (action == 3) requestMediaAccess();
             else if (action == 2) choosePhotos();
             else if (!hasAccess()) requestAccess();
             else scan();
@@ -504,7 +502,6 @@ public final class MainActivity extends Activity {
                 || index >= actionButtons.size()) return false;
         PhotoActionButton button = actionButtons.get(index);
         if (!button.isEnabled()) return false;
-        flutterDock.selectAction(index);
         return button.performClick();
     }
 
@@ -1018,24 +1015,6 @@ public final class MainActivity extends Activity {
         return photoSummary;
     }
 
-    private String trashCaption() { return mediaManagementAllowed ? "回收" : "待回收"; }
-
-    private void updateMediaAccess() {
-        mediaManagementAllowed = MediaStore.canManageMedia(this);
-    }
-
-    private void requestMediaAccess() {
-        if (busy || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
-        if (!hasAccess()) { requestAccess(); return; }
-        try {
-            returningFromSettings = true;
-            startActivity(new Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.parse("package:" + getPackageName())));
-        } catch (Exception e) {
-            returningFromSettings = false;
-            Toast.makeText(this, "无法打开系统设置", Toast.LENGTH_SHORT).show();
-        }
-    }
-
     private void openDetails() {
         if (busy || pageChanging || !photoAvailable || detailsOpened || canvas.isTransitioning() || pendingTrashIds.length != 0) return;
         Photo photo = currentPhoto();
@@ -1076,6 +1055,7 @@ public final class MainActivity extends Activity {
         counter.setTextColor(trashMode || favoritesMode ? MUTED : WHITE);
         counter.setText(trashMode ? queuedCount + " 张照片" :
                 favoritesMode ? favoritePhotos().size() + " 张照片" : done + " / " + scopeTotal);
+        progressStrip.setProgress(done, trashMode || favoritesMode ? 0 : scopeTotal);
         imageGeneration++;
         if (photo == null) {
             displayedImage = null; image.setImageDrawable(null); canvas.setVisibility(View.INVISIBLE);backCard.setVisibility(View.INVISIBLE);
@@ -1124,6 +1104,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (busy) return;
+        updateActionFeedback("", 0);
         if (trashMode) {
             if ("left".equals(direction)) updateCurrent(2);
             else {
@@ -1142,14 +1123,14 @@ public final class MainActivity extends Activity {
             switch (direction) {
                 case "up": nextFavorite(); break;
                 case "down": previousFavorite(); break;
-                case "right": requestTrash(); break;
+                case "right": updateCurrent(SwipeDecision.queueStatus(currentPhoto().status)); break;
                 default: nextFavorite(); break;
             }
         } else {
             switch (direction) {
                 case "down": previous(); break;
                 case "left": updateCurrent(2); break;
-                case "right": requestTrash(); break;
+                case "right": updateCurrent(SwipeDecision.queueStatus(currentPhoto().status)); break;
                 default: updateCurrent(1); break;
             }
         }
@@ -1157,7 +1138,12 @@ public final class MainActivity extends Activity {
 
     private void previous() {
         int previous=previousReview();
-        if(previous>=0){reviewHistory.backTo(photos.get(previous).id);current=previous;render();return;}
+        if(previous>=0){
+            reviewHistory.backTo(photos.get(previous).id);
+            current=previous;
+            render();
+            return;
+        }
         Toast.makeText(this, "已经是这一轮的第一张", Toast.LENGTH_SHORT).show();
         render();
     }
@@ -1266,17 +1252,13 @@ public final class MainActivity extends Activity {
 
     private void prepareSwipe(String direction) {
         for(PhotoActionButton button:actionButtons)if(button.direction.equals(direction)){
-            actions.select(button);
-            if (activeActionKey == 0 && flutterDock != null) {
-                flutterDock.selectAction(actionButtons.indexOf(button));
-            }
             button.confirm();
         }
         prefetch("down".equals(direction) ? previousPreview : nextPreview, imageGeneration);
         Photo photo = currentPhoto();
         if (busy || photo == null) return;
         int status;
-        if ("right".equals(direction) && !trashMode && !mediaManagementAllowed) status = SwipeDecision.queueStatus(photo.status);
+        if ("right".equals(direction) && !trashMode) status = SwipeDecision.queueStatus(photo.status);
         else if ("left".equals(direction) && !favoritesMode) status = 2;
         else if ("up".equals(direction) && !favoritesMode && !trashMode) status = photo.status == 2 ? 2 : 1;
         else return;
@@ -1300,8 +1282,9 @@ public final class MainActivity extends Activity {
         PendingSwipe decision = pendingSwipe;
         if (decision == null || !decision.animationFinished || decision.saved == null) return;
         pendingSwipe = null; busy = false;
+        updateActionFeedback("", 0);
         if (!decision.saved) {
-            canvas.revealInPlace(); updateActionFeedback("",0);
+            canvas.revealInPlace();
             Toast.makeText(this, decision.errorMessage, Toast.LENGTH_SHORT).show();
             render();
             return;
@@ -1329,18 +1312,6 @@ public final class MainActivity extends Activity {
             if (favoriteIndex >= favoritePhotos().size()) favoriteIndex = 0;
         } else advanceReview();
         render();
-    }
-
-    private void requestTrash() {
-        if (busy) return;
-        Photo photo = currentPhoto();
-        if (photo == null) return;
-        if (!mediaManagementAllowed) {
-            // Keep review uninterrupted even if the user declines special access.
-            updateCurrent(SwipeDecision.queueStatus(photo.status));
-            return;
-        }
-        startTrash(java.util.Collections.singletonList(photo));
     }
 
     private void flushTrash() {

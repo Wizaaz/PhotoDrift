@@ -21,7 +21,7 @@ final class FlutterDockHost extends FlutterView {
     private final FlutterEngine engine;
     private final MethodChannel channel;
     private boolean ready, initialized;
-    private int enabled, selected = 3;
+    private int enabled;
     private int previewIndex = -1;
     private float previewProgress;
     private boolean previewScheduled;
@@ -44,7 +44,7 @@ final class FlutterDockHost extends FlutterView {
                     initialized = true;
                     boolean dark = (context.getResources().getConfiguration().uiMode
                             & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-                    result.success(Map.of("selected", selected, "enabled", enabled,
+                    result.success(Map.of("enabled", enabled,
                             "dark", dark, "accent", Integer.toUnsignedLong(AppAppearance.surface(context))));
                 }
                 case "activate" -> {
@@ -82,12 +82,6 @@ final class FlutterDockHost extends FlutterView {
         if (mask == enabled) return;
         enabled = mask;
         if (initialized) channel.invokeMethod("enabled", mask);
-    }
-
-    void selectAction(int index) {
-        if (index < 0 || index >= 4 || index == selected) return;
-        selected = index;
-        if (initialized) channel.invokeMethod("selected", index);
     }
 
     void previewAction(int index, float progress) {

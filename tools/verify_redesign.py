@@ -30,7 +30,7 @@ def main():
             left,top,right,bottom=bounds(node(caption))
             qa.check(right-left>=126 and bottom-top>=126 and left>=0 and right<=984,caption+' keeps a full 48dp target at 375dp width')
         qa.tap_text('更多');qa.screenshot('09-small-phone-menu')
-        qa.check(all(any(n.get('text')==label for n in qa.ui().iter('node')) for label in ('选择照片','按相册整理','按时间整理','刷新相册','外观','免确认回收')),'all grouped menu actions fit the small phone')
+        qa.check(all(any(n.get('text')==label for n in qa.ui().iter('node')) for label in ('选择照片','按相册整理','按时间整理','刷新相册','外观')),'all grouped menu actions fit the small phone')
         qa.adb('shell','input','keyevent','4')
         qa.adb('shell','settings','put','system','font_scale','2.0');launch_photo();qa.screenshot('09-small-phone-font-200')
         progress=next(n for n in qa.ui().iter('node') if n.get('resource-id','').endswith('/review_progress'))
