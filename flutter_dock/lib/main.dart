@@ -68,34 +68,38 @@ Future<void> main() async {
   runApp(PhotoDock(initial: state ?? const {}));
 }
 
+// Match the native drawable paths used in the header and on swipe feedback.
 const _previous = Glyph([
-  GlyphPolyline([
-    GlyphVertex(12, 5),
-    GlyphVertex(12, 19),
-  ], role: GlyphRole.line),
-  GlyphPolyline([
-    GlyphVertex(5, 12),
-    GlyphVertex(12, 19, 1),
-    GlyphVertex(19, 12),
-  ], role: GlyphRole.line),
+  GlyphPath(
+    'M6.9 3.3H17.9A3.6 3.6 0 0 1 21.5 6.9V16 '
+    'M6.1 7.2H14A3.5 3.5 0 0 1 17.5 10.7V17.5A3.5 3.5 0 0 1 14 21H6.1A3.5 3.5 0 0 1 2.6 17.5V10.7A3.5 3.5 0 0 1 6.1 7.2Z '
+    'M10 11V17.4M7 14.4L10 17.4L13 14.4',
+    role: GlyphRole.line,
+  ),
 ]);
 const _next = Glyph([
-  GlyphPolyline([
-    GlyphVertex(12, 19),
-    GlyphVertex(12, 5),
-  ], role: GlyphRole.line),
-  GlyphPolyline([
-    GlyphVertex(5, 12),
-    GlyphVertex(12, 5, 1),
-    GlyphVertex(19, 12),
-  ], role: GlyphRole.line),
+  GlyphPath(
+    'M6.9 3.3H17.9A3.6 3.6 0 0 1 21.5 6.9V16 '
+    'M6.1 7.2H14A3.5 3.5 0 0 1 17.5 10.7V17.5A3.5 3.5 0 0 1 14 21H6.1A3.5 3.5 0 0 1 2.6 17.5V10.7A3.5 3.5 0 0 1 6.1 7.2Z '
+    'M10 17.4V11M7 14L10 11L13 14',
+    role: GlyphRole.line,
+  ),
 ]);
 const _favorite = Glyph([
-  GlyphPath('M12 20.5 4.9 13.4C.2 8.8 6.9 2.2 12 8c5.1-5.8 11.8.8 7.1 5.4Z'),
+  GlyphPath(
+    'M7 3.4H17.1A3.7 3.7 0 0 1 20.8 7.1V8 '
+    'M9.5 20.6H6.1A3.6 3.6 0 0 1 2.5 17V10.9A3.6 3.6 0 0 1 6.1 7.3H13.5C14.8 7.3 15.9 7.8 16.5 8.7 '
+    'M16.7 21.3C15.8 20.5 11.1 17.2 11.1 14.3C11.1 11.3 14.6 10.2 16.7 12.7C18.8 10.2 22.3 11.3 22.3 14.3C22.3 17.2 17.6 20.5 16.7 21.3Z',
+    role: GlyphRole.line,
+  ),
 ]);
 const _recycle = Glyph([
-  GlyphPath('M6 7.5h12l-1 12a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1Z'),
-  GlyphPath('M4.5 7.5h15M9 7.5V4.8h6v2.7M10 11v6m4-6v6', role: GlyphRole.line),
+  GlyphPath(
+    'M7 4.1L18.5 6.2M11.5 4.9L11.9 2.8L15.7 3.5L15.3 5.6 '
+    'M7.4 12.9L8.65 7.9L16.6 9.45L15.85 12.9 '
+    'M5 10.4H4.4A1.25 1.25 0 0 0 4.4 12.9H19.6A1.25 1.25 0 0 0 19.6 10.4H19M4.5 12.9L5.7 19.6A2.6 2.6 0 0 0 8.3 21.7H15.7A2.6 2.6 0 0 0 18.3 19.6L19.5 12.9',
+    role: GlyphRole.line,
+  ),
 ]);
 
 class PhotoDock extends StatefulWidget {

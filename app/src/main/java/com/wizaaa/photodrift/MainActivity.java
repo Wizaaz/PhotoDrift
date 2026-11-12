@@ -250,7 +250,9 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams headerLp=new FrameLayout.LayoutParams(-1,headerHeight()-dp(6),Gravity.TOP);
         headerLp.setMargins(dp(16),dp(6),dp(16),0);
         root.addView(header,headerLp);
+        Typeface countTypeface = getResources().getFont(R.font.bricolage_grotesque_digits);
         counter=label("读取照片中…",16,WHITE,true);counter.setId(R.id.review_progress);
+        counter.setTypeface(countTypeface);
         counter.setSingleLine(true);counter.setEllipsize(android.text.TextUtils.TruncateAt.END);counter.setFontFeatureSettings("tnum");
         LinearLayout.LayoutParams progressLp=new LinearLayout.LayoutParams(largeHeader?-1:0,largeHeader?-2:-1,largeHeader?0:1);if(!largeHeader)progressLp.setMarginEnd(dp(12));
         LinearLayout progressGroup=new LinearLayout(this);progressGroup.setOrientation(LinearLayout.VERTICAL);progressGroup.setGravity(Gravity.CENTER_VERTICAL);
@@ -281,6 +283,8 @@ public final class MainActivity extends Activity {
         trashButton=iconButton(R.drawable.ic_trash,"待回收 0",WHITE,Color.TRANSPARENT,48);trashButton.setOnClickListener(v -> toggleTrash());
         trashControl.addView(trashButton,new FrameLayout.LayoutParams(-1,-1));
         trashCount=label("",10,BG,true);trashCount.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,10);trashCount.setGravity(Gravity.CENTER);trashCount.setMinWidth(dp(15));
+        trashCount.setTypeface(countTypeface);
+        trashCount.setFontFeatureSettings("tnum");
         trashCount.setPadding(dp(3),0,dp(3),0);trashCount.setBackground(shape(CORAL,8));
         trashCount.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams countLp=new FrameLayout.LayoutParams(-2,dp(15),Gravity.TOP|Gravity.END);countLp.topMargin=dp(3);countLp.setMarginEnd(dp(2));
