@@ -2,6 +2,7 @@ package com.wizaaa.photodrift;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.WindowInsets;
 
@@ -103,14 +104,20 @@ final class FlutterDockHost extends FlutterView {
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            if (getAlpha() == 0) return false;
+            if (!isEnabled() || getAlpha() == 0) return false;
             float density = getResources().getDisplayMetrics().density;
             float barWidth = Math.min(360 * density, getWidth() - 42 * density);
             float center = getWidth() / 2f;
             WindowInsets insets = getRootWindowInsets();
             int navigationInset = insets == null ? 0
                     : insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+            float labelSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11,
+                    getResources().getDisplayMetrics());
+            float dockHeight = (ActionDock.HEIGHT_DP - 11) * density + labelSize;
+            float dockTop = getHeight() - Math.max(21 * density, navigationInset) - dockHeight;
+            // The Flutter texture extends above the visible dock to make room for its shadow.
             if (Math.abs(event.getX() - center) > barWidth / 2 + 8 * density
+                    || event.getY() < dockTop - 8 * density
                     || event.getY() >= getHeight() - Math.max(13 * density, navigationInset)) return false;
         }
         return super.dispatchTouchEvent(event);

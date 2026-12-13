@@ -1,0 +1,6 @@
+<animated-selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/favorite_active" android:state_activated="true" android:drawable="@drawable/ic_back" />
+    <item android:id="@+id/favorite_idle" android:drawable="@drawable/ic_favorite" />
+    <transition android:fromId="@id/favorite_idle" android:toId="@id/favorite_active"
+        android:drawable="@drawable/avd_favorite_back" android:reversible="true" />
+</animated-selector>

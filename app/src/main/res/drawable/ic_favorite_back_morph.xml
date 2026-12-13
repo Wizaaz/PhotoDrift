@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:name="glyph" android:fillColor="#FFFFFF"
+        android:pathData="M12 5.99L12.9 5.05L14 4.35L15.23 3.92L16.52 3.75L17.82 3.86L19.06 4.26L20.18 4.92L21.13 5.82L21.85 6.9L22.32 8.12L22.5 9.41L22.4 10.71L22.08 11.97L21.56 13.17L20.9 14.29L20.14 15.35L19.29 16.34L18.37 17.27L17.4 18.15L16.39 18.97L15.35 19.76L14.27 20.49L13.17 21.19L12 21.75L10.83 21.19L9.73 20.49L8.65 19.76L7.61 18.97L6.6 18.15L5.63 17.27L4.71 16.34L3.86 15.35L3.1 14.29L2.44 13.17L1.92 11.97L1.6 10.71L1.5 9.41L1.68 8.12L2.15 6.9L2.87 5.82L3.82 4.92L4.94 4.26L6.18 3.86L7.48 3.75L8.77 3.92L10 4.35L11.1 5.05Z" />
+</vector>

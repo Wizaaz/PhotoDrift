@@ -74,6 +74,10 @@ final class ActionDock extends LinearLayout {
         });
     }
 
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        return isEnabled() && super.dispatchTouchEvent(event);
+    }
+
     void useNavigationStyle(View surface) {
         navigationStyle = true;
         shell = surface;

@@ -4,7 +4,6 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -43,14 +42,12 @@ final class ToolCapsule extends LinearLayout {
     };}
     ToolCapsule(Context context){
         super(context);density=getResources().getDisplayMetrics().density;setGravity(Gravity.CENTER);setWillNotDraw(false);
-        reveal=dp(46);
-        int themeFill=AppAppearance.surface(context);
+        reveal=dp(48);
         int fill=context.getColor(R.color.header_controls);
-        if (fill==Color.BLACK) fill=context.getColor(R.color.raised_surface);
         toolInk=context.getColor(R.color.ink);
-        activeFill=fill==themeFill ? 0xFF242424 : themeFill;
-        activeInk=fill==themeFill ? Color.WHITE : AppAppearance.onSurface(context);
-        tray=new FloatingSurface(context,100,fill);
+        activeFill=context.getColor(R.color.dock_lens);
+        activeInk=AppAppearance.accent(context);
+        tray=new FloatingSurface(context,ContinuousCorner.FULL,fill);
         tray.setLeftInset(reveal);
         setBackground(tray);
         edge=spring(property("overviewReveal",0),400,.66f);slide=spring(property("toolSelection",1),400,.73f);fade=spring(property("toolSelectionAlpha",2),520,1);
@@ -63,7 +60,7 @@ final class ToolCapsule extends LinearLayout {
         if(mode==next)return;boolean initial=mode<0;mode=next;
         View overview=getChildAt(0);overview.setEnabled(next!=0);overview.setImportantForAccessibility(next==0?IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         overview.setVisibility(VISIBLE);
-        float target=next==0?dp(46):0,center=dp(next==2?115:69);
+        float target=next==0?dp(48):0,center=dp(next==2?120:72);
         getChildAt(1).setSelected(next==1);getChildAt(2).setSelected(next==2);
         updateIconTints();
         if(initial||!ValueAnimator.areAnimatorsEnabled()){
@@ -76,7 +73,7 @@ final class ToolCapsule extends LinearLayout {
         tray.setLeftInset(visualLeft());
         if(getChildCount()>0){
             View overview=getChildAt(0);
-            float amount=Math.max(0,Math.min(1,1-reveal/dp(46)));
+            float amount=Math.max(0,Math.min(1,1-reveal/dp(48)));
             overview.setAlpha(amount);
             overview.setTranslationX(dp(10)*(1-amount));
             overview.setScaleX(.82f+.18f*amount);
@@ -135,12 +132,12 @@ final class ToolCapsule extends LinearLayout {
         canvas.restoreToCount(save);
     }
     @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);float amount=Math.max(0,Math.min(1,selectionAlpha));if(amount<.002f)return;
-        paint.setColor(activeFill);paint.setAlpha(Math.round(amount*255));float r=dp(19),cy=getHeight()/2f;
+        paint.setColor(activeFill);paint.setAlpha(Math.round(amount*255));float r=dp(20),cy=getHeight()/2f;
         indicatorBounds.set(selection-r,cy-r,selection+r,cy+r);
         ContinuousCorner.set(indicator,indicatorBounds,r);
         canvas.drawPath(indicator,paint);
     }
-    float visualLeft(){return Math.max(-dp(1),Math.min(dp(49),reveal));}
-    @Override protected void onDetachedFromWindow(){edge.cancel();slide.cancel();fade.cancel();lift.cancel();pressPointer=-1;pressAmount=0;reveal=mode<=0?dp(46):0;selection=dp(mode==2?115:69);selectionAlpha=mode<=0?0:1;paintState();super.onDetachedFromWindow();}
+    float visualLeft(){return Math.max(-dp(1),Math.min(dp(51),reveal));}
+    @Override protected void onDetachedFromWindow(){edge.cancel();slide.cancel();fade.cancel();lift.cancel();pressPointer=-1;pressAmount=0;reveal=mode<=0?dp(48):0;selection=dp(mode==2?120:72);selectionAlpha=mode<=0?0:1;paintState();super.onDetachedFromWindow();}
     private float dp(float value){return value*density;}
 }

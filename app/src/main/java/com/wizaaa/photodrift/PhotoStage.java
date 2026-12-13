@@ -6,7 +6,7 @@ import android.view.MotionEvent;
 import android.widget.FrameLayout;
 import java.util.function.Supplier;
 
-/** Empty photo space shares the foreground card's vertical gesture, without stealing child taps. */
+/** Empty photo space shares the foreground card's swipes, without stealing child taps. */
 final class PhotoStage extends FrameLayout {
     private Supplier<SwipeCard> foreground;
     private SwipeCard gestureCard;

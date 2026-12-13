@@ -8,6 +8,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Choreographer;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageView;
 import java.lang.reflect.Field;
@@ -37,6 +38,10 @@ final class HandoffChecks {
                     // Other UI suites can finish the shared synthetic library. This suite needs
                     // an in-memory pending lane to exercise handoff, not the completed-state path.
                     @SuppressWarnings("unchecked") java.util.List<Photo> library=(java.util.List<Photo>)get("photos");
+                    // Isolate the test lane from a previously selected, possibly tiny album.
+                    Field scope=MainActivity.class.getDeclaredField("reviewAlbumId");
+                    scope.setAccessible(true);
+                    scope.set(activity,null);
                     for(Photo photo:library)if(photo.status!=3&&!SwipeDecision.queued(photo.status))photo.pending=true;
                     Method invalidate=MainActivity.class.getDeclaredMethod("invalidatePhotoSummary");invalidate.setAccessible(true);invalidate.invoke(activity);
                     Field index=MainActivity.class.getDeclaredField("current"); index.setAccessible(true); index.setInt(activity,0);
@@ -44,11 +49,25 @@ final class HandoffChecks {
                 } catch(Exception error) { throw new RuntimeException(error); }
             });
             await(() -> {
+                SwipeCard foreground = (SwipeCard) get("canvas");
                 Photo next=(Photo)get("nextPreview");
-                return next!=null && ((android.util.LruCache<?,?>)get("thumbnails"))
+                return bool("photoAvailable") && get("displayedImage") != null
+                        && !foreground.isLayoutRequested() && foreground.getHeight() > 0
+                        && next!=null && ((android.util.LruCache<?,?>)get("thumbnails"))
                         .snapshot().containsKey(next.id);
-            }, "next photo decoded");
+            }, "foreground laid out and next photo decoded");
             SwipeCard old=(SwipeCard)get("canvas"); View preview=(View)get("backCard");
+            await(() -> preview.getVisibility() == View.VISIBLE && !preview.isLayoutRequested()
+                    && bitmap((ImageView)get("backImage")) != null, "next photo already stacked at rest");
+            Bitmap stackedBitmap = bitmap((ImageView)get("backImage"));
+            float[] resting = pose(preview);
+            float stackBottom = preview.getTop() + resting[3] + preview.getHeight() * (1 + resting[4]) / 2;
+            float peek = stackBottom - old.getBottom();
+            require(peek > 0 && peek <= dp(9), "only the real next photo's edge peeks out at rest");
+            View caption = (View) get("metadata");
+            if (caption.getParent() == old.getParent()) {
+                require(caption.getTop() - stackBottom >= dp(11), "the stack leaves a gap above the date and album caption");
+            }
             Photo outgoing=current(); int previousStatus=outgoing.status;
             Method viewport=MainActivity.class.getDeclaredMethod("photoViewport"); viewport.setAccessible(true);
             worker=(ExecutorService)get("worker"); CountDownLatch blocked=new CountDownLatch(1);
@@ -58,6 +77,15 @@ final class HandoffChecks {
                 catch(InterruptedException error) { Thread.currentThread().interrupt(); }
             });
             if(!blocked.await(3,TimeUnit.SECONDS)) throw new AssertionError("worker gate did not start");
+            long gesture = SystemClock.uptimeMillis();
+            test.runOnMainSync(() -> {
+                touch(old, gesture, MotionEvent.ACTION_DOWN, 0);
+                touch(old, gesture, MotionEvent.ACTION_MOVE, -dp(48));
+            });
+            require(bitmap((ImageView)get("backImage")) == stackedBitmap && preview.getVisibility() == View.VISIBLE,
+                    "upward drag reveals the bitmap that was stacked before touch");
+            require(Math.abs(pose(preview)[3]) <= Math.abs(resting[3]) + .5f,
+                    "incoming photo moves toward its final bounds during the drag");
             float[] peak={0};
             Choreographer.FrameCallback recordScale=new Choreographer.FrameCallback() {
                 @Override public void doFrame(long frameTimeNanos) {
@@ -66,7 +94,8 @@ final class HandoffChecks {
                 }
             };
             test.runOnMainSync(() -> {
-                old.animateAction("up");
+                touch(old, gesture, MotionEvent.ACTION_MOVE, -dp(128));
+                touch(old, gesture, MotionEvent.ACTION_UP, -dp(128));
                 // A hardware-only scale change need not trigger a view-tree pre-draw.
                 Choreographer.getInstance().postFrameCallback(recordScale);
             });
@@ -93,7 +122,7 @@ final class HandoffChecks {
                     "already-visible preview becomes the interactive foreground; retired card ignores input");
             float[] after=pose(promoted);
             for(int i=0;i<before.length;i++) if(Math.abs(before[i]-after[i])>.5f) throw new AssertionError("handoff changes visible pose at property "+i);
-            require(bitmap((ImageView)get("image"))==bitmap,"handoff keeps the same decoded image");
+            require(bitmap((ImageView)get("image"))==bitmap && bitmap == stackedBitmap,"handoff keeps the same decoded image");
             require(outgoing.status==(previousStatus==2?2:1),"blocked duplicate action does not change the persisted decision");
             Photo beforeFailure=current(); int beforeFailureStatus=beforeFailure.status;
             failingDatabase=(PhotoDatabase)get("database");
@@ -142,6 +171,12 @@ final class HandoffChecks {
     private boolean bool(String name) throws Exception { return (Boolean)get(name); }
     private Photo current() throws Exception { Method method=MainActivity.class.getDeclaredMethod("currentPhoto"); method.setAccessible(true); return (Photo)method.invoke(activity); }
     private Bitmap bitmap(ImageView image) { return image.getDrawable() instanceof BitmapDrawable ? ((BitmapDrawable)image.getDrawable()).getBitmap():null; }
+    private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
+    private void touch(SwipeCard card, long downTime, int action, float dy) {
+        MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 200, 600 + dy, 0);
+        card.onTouchEvent(event);
+        event.recycle();
+    }
     private float[] pose(View view) {
         float[] result=new float[6]; test.runOnMainSync(() -> {
             result[0]=view.getLeft();result[1]=view.getTop();result[2]=view.getTranslationX();result[3]=view.getTranslationY();

@@ -1,69 +1,403 @@
 package com.wizaaa.photodrift;
 
+import static com.wizaaa.photodrift.PlatterMotion.*;
+
+import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
+import android.content.res.Configuration;
+import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
-import android.view.Gravity;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowManager;
+import android.view.*;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
-import androidx.dynamicanimation.animation.FloatPropertyCompat;
-import androidx.dynamicanimation.animation.SpringAnimation;
-import androidx.dynamicanimation.animation.SpringForce;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
-/** One stable window/scrim per flow. Internal transitions animate paint, never window geometry. */
+/** One window for the popup and its destination. Only the drawn surface moves. */
 final class PhotoSheet {
-    private static final WeakHashMap<Activity,WeakReference<Host>> active=new WeakHashMap<>();
-    private PhotoSheet() { }
-    static Dialog create(Activity activity){Host host=host(activity);return host!=null&&host.dialog.isShowing()?host.dialog:new Dialog(activity);}
-    private static Host host(Activity activity){WeakReference<Host> reference=active.get(activity);return reference==null?null:reference.get();}
-    static void show(Activity activity,Dialog dialog,View content,int desiredHeight){
-        float density=activity.getResources().getDisplayMetrics().density;
-        android.graphics.Rect bounds=activity.getWindowManager().getCurrentWindowMetrics().getBounds();
-        android.graphics.Insets bars=activity.getWindowManager().getCurrentWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-        int maxHeight=Math.max(1,bounds.height()-bars.top-bars.bottom-Math.round(32*density));
-        int height=desiredHeight<0?maxHeight:Math.min(desiredHeight,maxHeight);
-        Host existing=host(activity);
-        if(existing!=null&&existing.dialog==dialog&&dialog.isShowing()){existing.replace(content,height,true);return;}
-        Host surface=new Host(activity,dialog);surface.replace(content,height,false);dialog.setContentView(surface);active.put(activity,new WeakReference<>(surface));
-        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.getWindow().setDimAmount(.24f);
-        dialog.getWindow().setLayout(Math.min(Math.round(420*density),bounds.width()-bars.left-bars.right-Math.round(24*density)),maxHeight);
-        WindowManager.LayoutParams params=dialog.getWindow().getAttributes();params.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;params.y=Math.round(12*density);dialog.getWindow().setAttributes(params);
-        dialog.getWindow().setWindowAnimations(ValueAnimator.areAnimatorsEnabled()?R.style.PhotoMenuMotion:0);
-        dialog.setOnDismissListener(d->{surface.stop();if(host(activity)==surface)active.remove(activity);});dialog.show();
-        boolean dark=(activity.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        WindowAppearance.systemBars(dialog.getWindow(),dark);
+    private static final WeakHashMap<Activity, WeakReference<SurfaceDialog>> active = new WeakHashMap<>();
+
+    private PhotoSheet() {}
+
+    static Dialog create(Activity activity) {
+        SurfaceDialog dialog = current(activity);
+        return dialog != null && dialog.isShowing() ? dialog : new SurfaceDialog(activity);
     }
-    private static final class Host extends FrameLayout {
-        final Dialog dialog;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final RectF body=new RectF();final Path clip=new Path();final float radius;
-        float visualHeight;View current;ValueAnimator motion;final SpringAnimation heightMotion;
-        private static final FloatPropertyCompat<Host> HEIGHT=new FloatPropertyCompat<>("sheetHeight"){
-            @Override public float getValue(Host host){return host.visualHeight;}
-            @Override public void setValue(Host host,float value){host.visualHeight=value;host.invalidate();}
-        };
-        Host(Activity activity,Dialog dialog){super(activity);this.dialog=dialog;radius=48*getResources().getDisplayMetrics().density;paint.setColor(activity.getColor(R.color.sheet_surface));setWillNotDraw(false);heightMotion=new SpringAnimation(this,HEIGHT).setSpring(new SpringForce().setStiffness(333).setDampingRatio(1));}
-        void replace(View next,int height,boolean animate){
-            stopFade();View previous=current;current=next;addView(next,new FrameLayout.LayoutParams(-1,height,Gravity.BOTTOM));
-            if(!animate||!ValueAnimator.areAnimatorsEnabled()){if(previous!=null)removeView(previous);visualHeight=height;invalidate();return;}
-            heightMotion.animateToFinalPosition(height);next.setAlpha(0);motion=ValueAnimator.ofFloat(0,1);motion.setDuration(240);motion.setInterpolator(new android.view.animation.PathInterpolator(.2f,0,0,1));
-            motion.addUpdateListener(a->{float t=(float)a.getAnimatedValue();next.setAlpha(t);next.setTranslationX(16*getResources().getDisplayMetrics().density*(1-t));if(previous!=null){previous.setAlpha(1-t);previous.setTranslationX(-8*getResources().getDisplayMetrics().density*t);}});
-            motion.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator animation){if(animation==motion){if(previous!=null)removeView(previous);motion=null;next.setAlpha(1);next.setTranslationX(0);}}});motion.start();
+
+    private static SurfaceDialog current(Activity activity) {
+        WeakReference<SurfaceDialog> ref = active.get(activity);
+        return ref == null ? null : ref.get();
+    }
+
+    static void destroy(Activity activity) {
+        SurfaceDialog dialog = current(activity);
+        active.remove(activity);
+        if (dialog != null) dialog.finish();
+    }
+
+    static void show(Activity activity, Dialog dialog, View content, int height) {
+        show(activity, dialog, content, height, null, 0);
+    }
+
+    static void show(Activity activity, Dialog dialog, View content, int height, View anchor, int width) {
+        SurfaceDialog surface = (SurfaceDialog) dialog;
+        if (!dialog.isShowing()) {
+            active.put(activity, new WeakReference<>(surface));
+            dialog.show();
         }
-        void stopFade(){if(motion!=null){motion.end();motion=null;}}
-        void stop(){stopFade();heightMotion.cancel();}
-        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);body.set(0,Math.max(0,getHeight()-visualHeight),getWidth(),getHeight());ContinuousCorner.set(clip,body,radius);canvas.drawPath(clip,paint);}
-        @Override protected void dispatchDraw(Canvas canvas){int save=canvas.save();canvas.clipPath(clip);super.dispatchDraw(canvas);canvas.restoreToCount(save);}
-        @Override public boolean dispatchTouchEvent(MotionEvent event){if(event.getActionMasked()==MotionEvent.ACTION_DOWN){stop();if(event.getY()<getHeight()-visualHeight){dialog.dismiss();return true;}}return super.dispatchTouchEvent(event);}
-        @Override protected void onDetachedFromWindow(){stop();super.onDetachedFromWindow();}
+        surface.host.present(content, height, anchor, width);
+        if (activity instanceof MainActivity main) main.setSheetVisible(anchor == null);
+    }
+
+    private static final class SurfaceDialog extends Dialog {
+        final Activity activity;
+        final Host host;
+
+        SurfaceDialog(Activity activity) {
+            super(activity, android.R.style.Theme_Translucent_NoTitleBar);
+            this.activity = activity;
+            host = new Host(activity, this);
+            Window window = getWindow();
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setWindowAnimations(0);
+            window.setLayout(-1, -1);
+            boolean dark = (activity.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            setContentView(host);
+            WindowAppearance.edgeToEdge(window, dark);
+        }
+
+        @Override public void dismiss() {
+            if (!isShowing() || activity.isFinishing() || activity.isDestroyed()) finish();
+            else host.close();
+        }
+
+        void finish() {
+            host.stop();
+            if (current(activity) == this) {
+                active.remove(activity);
+                if (activity instanceof MainActivity main && !main.isDestroyed()) main.setSheetVisible(false);
+            }
+            super.dismiss();
+        }
+    }
+
+    private static final class Host extends FrameLayout {
+        final SurfaceDialog dialog;
+        final float d;
+        final Paint grip = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF body = new RectF();
+        final RectF source = new RectF();
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path clip = new Path();
+        final ArgbEvaluator colors = new ArgbEvaluator();
+        float radius, dim, opacity = 1;
+        View current;
+        boolean closing;
+        ValueAnimator motion;
+
+        Host(Activity activity, SurfaceDialog dialog) {
+            super(activity);
+            this.dialog = dialog;
+            d = getResources().getDisplayMetrics().density;
+            setWillNotDraw(false);
+            grip.setColor(activity.getColor(R.color.secondary_ink));
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View view, Outline out) {
+                    if (clip.isEmpty()) { out.setEmpty(); return; }
+                    out.setPath(clip);
+                    out.setAlpha(.52f * opacity);
+                }
+            });
+            setElevation(10*d);
+            setClickable(true);
+        }
+
+        void present(View next, int desiredHeight, View anchor, int width) {
+            if (closing) return;
+            stop();
+            WindowMetrics metrics = dialog.activity.getWindowManager().getCurrentWindowMetrics();
+            Rect screen = metrics.getBounds();
+            Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int margin = Math.round(12 * d);
+            int left = insets.left + margin, right = screen.width() - insets.right - margin;
+            int top = insets.top + Math.round(8*d), bottom = screen.height() - insets.bottom - margin;
+            int w = Math.max(1, Math.min(anchor == null ? Math.round(420*d) : width, right - left));
+            int h = Math.max(1, desiredHeight < 0 ? bottom - top : Math.min(desiredHeight, bottom - top));
+            int x = (left + right - w) / 2, y = bottom - h;
+            if (anchor != null) {
+                int[] xy = new int[2];
+                anchor.getLocationInWindow(xy);
+                source.set(xy[0], xy[1], xy[0]+anchor.getWidth(), xy[1]+anchor.getHeight());
+                x = Math.max(left, Math.min(right - w, Math.round(source.right) - w));
+                y = Math.max(top, Math.min(bottom - h, Math.round(source.top - 8*d)));
+            } else source.setEmpty();
+
+            View old = current;
+            current = next;
+            next.setPivotX(0);
+            next.setPivotY(0);
+            LayoutParams lp = new LayoutParams(w, h, Gravity.TOP | (getLayoutDirection() == LAYOUT_DIRECTION_RTL ? Gravity.END : Gravity.START));
+            lp.leftMargin = x;
+            lp.topMargin = y;
+            addView(next, lp);
+            RectF dest = new RectF(x, y, x + w, y + h);
+            if (old != null) expand(old, dest);
+            else if (anchor != null) openPopup(dest);
+            else openSheet(dest, screen.height());
+        }
+
+        // Prism popup.dart _openingOf. The shell rounds independently of the content.
+        private void openPopup(RectF dest) {
+            paint.setColor(getContext().getColor(R.color.header_controls));
+            float w = dest.width(), dy = dest.centerY() - source.centerY();
+            float lift = Math.signum(dy) * (Math.min(1, Math.abs(dy)/(30*d))*23*d + .124f*Math.abs(dy));
+            animate(450, t -> {
+                float p = settle(t, .45f, 400, .754f);
+                float corners = settle(t-.07f, .38f, 324, .75f);
+                float scale = mix(.41f*Math.min(source.width(), source.height())/w, 1, p);
+                float height = mix(w, dest.height(), p);
+                place(mix(source.centerX(), dest.centerX(), p),
+                        source.centerY() + dy*p + lift*pulse(t,.098f,3.3f), w*scale, height*scale,
+                        Math.min(height/2, 24*d + w*.48f*(1-corners))*scale);
+                dim = .14f * Math.min(1,p);
+                align(current, dest, scale, Math.min(1,p));
+            }, null);
+        }
+
+        private void openSheet(RectF dest, int screenHeight) {
+            paint.setColor(getContext().getColor(R.color.sheet_surface));
+            animate(420, t -> {
+                float p = settle(t, .42f, 340, .86f);
+                float scale = mix(.91f, 1, p);
+                place(dest.centerX(), mix(screenHeight + dest.height()/2, dest.centerY(), p),
+                        dest.width()*scale, dest.height()*scale, 34*d*scale);
+                dim = .24f * ease(t/.24f);
+                align(current, dest, scale, 1);
+            }, null);
+        }
+
+        // Keep one surface when moving from the top menu to a bottom sheet.
+        private void expand(View old, RectF dest) {
+            RectF from = new RectF(body);
+            float r = radius, shade = dim, alpha = old.getAlpha(), s = old.getScaleX();
+            int color = paint.getColor(), target = getContext().getColor(R.color.sheet_surface);
+            old.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            float dx = old.getX()-from.centerX(), dy = old.getY()-from.centerY();
+            animate(340, t -> {
+                float p = settle(t,.34f,385,.86f);
+                place(mix(from.centerX(),dest.centerX(),p), mix(from.centerY(),dest.centerY(),p),
+                        mix(from.width(),dest.width(),p), mix(from.height(),dest.height(),p), mix(r,34*d,p));
+                float fade = ease(t/.14f);
+                dim = mix(shade,.24f,p);
+                paint.setColor((Integer)colors.evaluate(fade,color,target));
+                if (fade >= 1) {
+                    if (old.getParent() == this) removeView(old);
+                } else transform(old, body.centerX()+dx, body.centerY()+dy, s, alpha*(1-fade));
+                align(current, dest, mix(.9f,1,p), ease((t-.055f)/.19f));
+            }, null);
+        }
+
+        void close() {
+            if (closing) return;
+            closing = true;
+            stop();
+            if (current == null || body.isEmpty()) { dialog.finish(); return; }
+            if (dialog.activity instanceof MainActivity main) main.setSheetVisible(false);
+            RectF from = new RectF(body);
+            float shade = dim, r = radius;
+            boolean popup = !source.isEmpty();
+            int n = getChildCount();
+            float[] x = new float[n], y = new float[n], a = new float[n], s = new float[n];
+            for (int i=0; i<n; i++) {
+                View child = getChildAt(i);
+                x[i] = child.getX()-from.centerX();
+                y[i] = child.getY()-from.centerY();
+                a[i] = child.getAlpha();
+                s[i] = child.getScaleX();
+            }
+            float distance = Math.abs(source.centerY()-from.centerY());
+            float end = .41f*Math.min(source.width(),source.height())/Math.max(from.width(),from.height());
+            animate(popup ? 350 : 260, t -> {
+                float scale, alpha;
+                if (popup) {
+                    float p = settle(t,.35f,165,.8f);
+                    scale = mix(1,end,p);
+                    float arc = Math.min(.21f*distance,22*d)*pulse(t,.072f,2.4f);
+                    place(mix(from.centerX(),source.centerX(),p), mix(from.centerY(),source.centerY(),p)+arc,
+                            from.width()*scale, mix(from.height(),from.width(),p)*scale,
+                            mix(r,from.width()/2,p)*scale);
+                    alpha = 1-ease(t/.1f);
+                    opacity = 1-ease((t-.14f)/.18f);
+                } else {
+                    float p = ease(t/.26f);
+                    scale = mix(1,.93f,p);
+                    place(from.centerX(),mix(from.centerY(),getHeight()+from.height()/2,p),
+                            from.width()*scale,from.height()*scale,r*scale);
+                    alpha = 1;
+                }
+                dim = shade*(1-ease(t/.22f));
+                for (int i=0; i<n; i++) transform(getChildAt(i), body.centerX()+x[i]*scale,
+                        body.centerY()+y[i]*scale,s[i]*scale,a[i]*alpha);
+            }, dialog::finish);
+        }
+
+        private void place(float x, float y, float w, float h, float r) {
+            body.set(x-w/2,y-h/2,x+w/2,y+h/2);
+            radius = r;
+            ContinuousCorner.set(clip,body,r);
+            invalidateOutline();
+        }
+
+        private void align(View view, RectF dest, float scale, float alpha) {
+            transform(view, body.centerX()-dest.width()*scale/2,body.centerY()-dest.height()*scale/2,
+                    scale,alpha);
+        }
+
+        private void transform(View view, float x, float y, float scale, float alpha) {
+            LayoutParams lp = (LayoutParams)view.getLayoutParams();
+            view.setTranslationX(x-lp.leftMargin);
+            view.setTranslationY(y-lp.topMargin);
+            view.setScaleX(scale);
+            view.setScaleY(scale);
+            view.setAlpha(alpha);
+        }
+
+        interface Frame { void draw(float seconds); }
+
+        void animate(int ms, Frame frame, Runnable after) {
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                frame.draw(ms/1000f);
+                invalidate();
+                if (after != null) after.run();
+                return;
+            }
+            setRequestedFrameRate(REQUESTED_FRAME_RATE_CATEGORY_HIGH);
+            frame.draw(0);
+            motion = ValueAnimator.ofFloat(0,ms/1000f);
+            motion.setDuration(ms);
+            motion.setInterpolator(new LinearInterpolator());
+            motion.addUpdateListener(anim -> {
+                frame.draw((float)anim.getAnimatedValue());
+                invalidate();
+            });
+            motion.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator animation) {
+                    motion = null;
+                    setRequestedFrameRate(REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);
+                    if (after != null) after.run();
+                }
+            });
+            // Start the clock after the window has submitted its first frame.
+            // Slow window creation should not consume the opening spring.
+            ValueAnimator pending = motion;
+            if (!isLaidOut()) {
+                getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        getViewTreeObserver().removeOnPreDrawListener(this);
+                        postOnAnimation(() -> { if (pending == motion) pending.start(); });
+                        return true;
+                    }
+                });
+            } else pending.start();
+        }
+
+        void stop() {
+            if (motion == null) return;
+            motion.removeAllListeners();
+            motion.cancel();
+            motion = null;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            canvas.drawColor(Color.argb(Math.round(255*dim),0,0,0));
+            paint.setAlpha(Math.round(255*opacity));
+            canvas.drawPath(clip,paint);
+            if (source.isEmpty() && current != null) {
+                grip.setAlpha(Math.round(85*current.getAlpha()));
+                float x = body.centerX(), y = body.top + 11*d;
+                canvas.drawRoundRect(x-16*d,y-2*d,x+16*d,y+2*d,2*d,2*d,grip);
+            }
+        }
+
+        @Override protected void dispatchDraw(Canvas canvas) {
+            int save = canvas.save();
+            canvas.clipPath(clip);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(save);
+        }
+
+        // The upper rim of a settled sheet is a pull target. Keep scroll gestures
+        // on album rows, date pickers and the colour grid with their own views.
+        private final RectF rest = new RectF();
+        private float downX, downY;
+        private boolean tracking, dragging;
+        private long downTime;
+
+        private void pull(float dy) {
+            float amount = Math.max(0, Math.min(1, dy / Math.min(rest.height(), 280*d)));
+            float scale = 1 - .052f*amount;
+            place(rest.centerX(),rest.centerY()+dy,rest.width()*scale,rest.height()*scale,
+                    (34+8*amount)*d);
+            align(current, rest, scale, 1);
+            dim = .24f - .14f*amount;
+            invalidate();
+        }
+
+        private void track(MotionEvent event) {
+            float dx = event.getX()-downX, dy = event.getY()-downY;
+            int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if (!dragging && (Math.abs(dx)>slop || Math.abs(dy)>slop)) {
+                dragging = dy>Math.abs(dx);
+                if (!dragging) tracking = false;
+            }
+            if (!dragging) return;
+            float offset = Math.max(0,dy-slop)*.87f;
+            pull(offset);
+            if (event.getActionMasked() == MotionEvent.ACTION_MOVE) return;
+            tracking = dragging = false;
+            float speed = dy/Math.max(1,event.getEventTime()-downTime);
+            if (event.getActionMasked() == MotionEvent.ACTION_UP &&
+                    (offset>Math.min(108*d,rest.height()*.28f) || (offset>24*d && speed>.72f*d))) {
+                close();
+            } else {
+                animate(360,t -> pull(offset*(1-settle(t,.36f,390,.72f))),null);
+            }
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            return dragging || super.onInterceptTouchEvent(event);
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            if (closing) return true;
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                tracking = dragging = false;
+                if (!body.contains(event.getX(),event.getY())) { close(); return true; }
+                if (current == null || current.getAlpha() < .65f || getChildCount() > 1) return true;
+                if (source.isEmpty() && motion == null && event.getY() < body.top + 60*d) {
+                    tracking = true;
+                    downX = event.getX();
+                    downY = event.getY();
+                    downTime = event.getEventTime();
+                    rest.set(body);
+                }
+            } else if (tracking) {
+                if (event.getPointerCount() > 1) {
+                    tracking = dragging = false;
+                    pull(0);
+                } else track(event);
+            }
+            return super.dispatchTouchEvent(event);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            stop();
+            super.onDetachedFromWindow();
+        }
     }
 }

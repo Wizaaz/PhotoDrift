@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:photodrift_dock/main.dart';
+import 'package:photodrift_dock/src/morph_icons.dart';
 import 'package:photodrift_dock/src/prism/navigation_dock.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/surface.dart';
 
 void main() {
@@ -15,6 +17,8 @@ void main() {
     ]) {
       final scheme = dockColorScheme(seed, Brightness.light);
       expect(scheme.surface, const Color(0xffffffff));
+      expect(SurfaceLevel.page.colorOf(scheme), const Color(0xffefefef));
+      expect(SurfaceLevel.card.colorOf(scheme), const Color(0xffffffff));
       for (final level in [SurfaceLevel.card, SurfaceLevel.block]) {
         final color = level.colorOf(scheme);
         expect(color.r, color.g);
@@ -48,7 +52,7 @@ void main() {
           );
           expect(contrast(scheme.primary, lens), greaterThan(7));
           expect(contrast(scheme.primary, lifted), greaterThan(7));
-          if (seed.toARGB32() == 0xff000000 || brightness == Brightness.dark) {
+          if (brightness == Brightness.dark) {
             final tray = shell.colorOf(scheme);
             expect(tray.computeLuminance(), greaterThan(.01));
             expect(
@@ -61,6 +65,8 @@ void main() {
           }
           if (brightness == Brightness.dark) {
             expect(scheme.surface, const Color(0xff000000));
+          } else {
+            expect(shell.colorOf(scheme), const Color(0xffffffff));
           }
         }
       }
@@ -90,7 +96,11 @@ void main() {
         (widget) => widget.runtimeType.toString() == '_Lens',
       );
       double opacity() => (tester.widget(lens) as dynamic).opacity as double;
+      Iterable<Glyph> visibleGlyphs() => tester
+          .widgetList<GlyphIcon>(find.byType(GlyphIcon))
+          .map((icon) => icon.glyph);
       expect(opacity(), 0);
+      expect(visibleGlyphs(), contains(favoriteGlyphs.first));
 
       Future<void> preview(int slot, double progress) async {
         await messenger.handlePlatformMessage(
@@ -101,17 +111,34 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await preview(1, .2);
+      final shallow = opacity();
+      expect(shallow, inExclusiveRange(.1, .45));
+      await preview(1, .75);
+      expect(opacity(), inExclusiveRange(shallow, .99));
+      await preview(1, .2);
+      expect(opacity(), closeTo(shallow, .01));
+      await preview(-1, 0);
+      expect(opacity(), 0);
       double? previousCenter;
+      var favoriteMorphed = false;
       for (int slot = 0; slot < 4; slot++) {
         await preview(slot, 1);
         final held = tester.getRect(lens);
         expect(opacity(), greaterThan(.95));
+        if (slot == 1) {
+          favoriteMorphed = visibleGlyphs().any(
+            favoriteGlyphs.skip(1).contains,
+          );
+        }
         if (previousCenter != null)
           expect(held.center.dx, greaterThan(previousCenter));
         previousCenter = held.center.dx;
       }
       await preview(-1, 0);
+      expect(favoriteMorphed, isTrue);
       expect(opacity(), 0);
+      expect(visibleGlyphs(), contains(favoriteGlyphs.first));
       // Each action fades out on its own slot, before the next action starts.
       for (final index in [2, 3]) {
         await preview(index, 1);

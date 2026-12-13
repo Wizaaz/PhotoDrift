@@ -8,7 +8,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -69,16 +68,14 @@ public final class PhotoViewerActivity extends Activity {
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
     private ImageButton button(int icon, String label) {
-        ImageButton button = new ImageButton(this);
+        ImageButton button = new HeaderIconButton(this);
         button.setImageResource(icon);
         button.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         button.setPadding(dp(12), dp(12), dp(12), dp(12));
         button.setContentDescription(label);
         button.setTooltipText(label);
-        GradientDrawable surface = new GradientDrawable();
-        surface.setColor(0x66000000); surface.setCornerRadius(dp(24));
-        GradientDrawable mask = new GradientDrawable();
-        mask.setColor(Color.WHITE); mask.setCornerRadius(dp(24));
+        ContinuousCornerDrawable surface = new ContinuousCornerDrawable(0x88000000, dp(ContinuousCorner.FULL));
+        ContinuousCornerDrawable mask = new ContinuousCornerDrawable(Color.WHITE, dp(ContinuousCorner.FULL));
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), surface, mask));
         button.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(this, R.animator.button_press));
         return button;

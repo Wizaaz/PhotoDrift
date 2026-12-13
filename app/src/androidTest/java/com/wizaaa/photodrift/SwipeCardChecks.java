@@ -59,9 +59,9 @@ final class SwipeCardChecks {
             up(0,0); test.waitForIdleSync();
             require(clicks == 0 && swipes == 0, "return-and-release neither clicks nor commits");
             reset();
-            test.runOnMainSync(() -> { card.setTranslationX(120); card.setTranslationY(90); card.setRotation(2); card.setScaleX(.985f); card.setScaleY(.985f); });
-            begin(); move(40,30); b=pose();
-            require(Math.abs(b[0]-160)<.5 && Math.abs(b[1]-120)<.5 && Math.abs(b[2]-2)<1,
+            test.runOnMainSync(() -> { card.setTranslationX(120); card.setTranslationY(90); card.setScaleX(.985f); card.setScaleY(.985f); });
+            begin(); move(0,0); a=pose(); move(40,30); b=pose();
+            require(Math.abs(a[3]-.985f)<.001f && Math.abs(b[0]-160)<.5 && Math.abs(b[1]-120)<.5,
                     "catching a returning card preserves its pose and follows only new finger movement");
             cancel();
             reset();begin();move(180,40);a=pose();blockRight=true;move(190,40);b=pose();
@@ -69,6 +69,8 @@ final class SwipeCardChecks {
             cancel();blockRight=false;
             reset();blockAll=true;begin();move(180,40);blockAll=false;move(190,40);b=pose();up(190,40);
             require(Math.hypot(b[0],b[1])<.5 && swipes==0,"a touch started during loading stays inactive until the next gesture");
+            horizontalSwipe(-1);
+            horizontalSwipe(1);
             liveReturn();
             result.putString("stream", passed+" swipe checks passed\n"); code=Activity.RESULT_OK;
         } catch (Throwable error) { result.putString("stream", android.util.Log.getStackTraceString(error)); }
@@ -76,7 +78,7 @@ final class SwipeCardChecks {
         test.finish(code,result);
     }
 
-    private void reset() { test.runOnMainSync(() -> { card.reveal(); clicks=0; swipes=0; }); }
+    private void reset() { test.runOnMainSync(() -> { card.revealInPlace(); clicks=0; swipes=0; }); }
     private void begin() { downTime=SystemClock.uptimeMillis(); event(MotionEvent.ACTION_DOWN,0,0); }
     private void move(float x,float y) { event(MotionEvent.ACTION_MOVE,x,y); }
     private void up(float x,float y) { event(MotionEvent.ACTION_UP,x,y); }
@@ -88,11 +90,36 @@ final class SwipeCardChecks {
         });
     }
     private float[] pose() {
-        float[] result=new float[3];
-        test.runOnMainSync(() -> { result[0]=card.getTranslationX(); result[1]=card.getTranslationY(); result[2]=card.getRotation(); });
+        float[] result=new float[5];
+        test.runOnMainSync(() -> {
+            result[0]=card.getTranslationX(); result[1]=card.getTranslationY(); result[2]=card.getRotation();
+            result[3]=card.getScaleX(); result[4]=card.getScaleY();
+        });
         return result;
     }
     private void require(boolean condition,String message) { if(!condition) throw new AssertionError(message); passed++; }
+
+    private void horizontalSwipe(int sign) {
+        reset();
+        float distance = sign * card.getWidth() * .32f;
+        begin(); move(distance, 0);
+        float[] drag = pose();
+        require(Math.abs(drag[0] - distance) < .5f && drag[1] == 0 && drag[2] == 0
+                && drag[3] > drag[4] && drag[3] < 1.03f && drag[4] > .94f,
+                "horizontal drag follows the finger with subtle stretch and no tilt");
+        SystemClock.sleep(80);
+        up(distance, 0);
+        long deadline = SystemClock.uptimeMillis() + 2000;
+        float[] frame;
+        do {
+            frame = pose();
+            if (frame[2] != 0 || Math.abs(frame[1]) > .5f || frame[4] < .94f) {
+                throw new AssertionError("horizontal release tilted, drifted or shrank too far");
+            }
+            if (swipes == 0) SystemClock.sleep(8);
+        } while (swipes == 0 && SystemClock.uptimeMillis() < deadline);
+        require(swipes == 1 && frame[0] * sign > distance * sign, "horizontal release glides in the swipe direction");
+    }
 
     private void liveReturn() throws Exception {
         test.runOnMainSync(() -> activity.setContentView(originalRoot)); test.waitForIdleSync(); waitForPhoto();

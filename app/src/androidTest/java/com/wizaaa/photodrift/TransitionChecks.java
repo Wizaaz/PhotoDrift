@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.graphics.drawable.AnimatedStateListDrawable;
+import android.graphics.drawable.AnimatedVectorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -48,9 +51,15 @@ final class TransitionChecks {
             test.runOnMainSync(()->sendCapsuleTouch(tools,MotionEvent.ACTION_CANCEL,69));
             await(()->Math.abs(number(tools,"pressAmount"))<.02f,"cancelled press settles the shell");
             checks++;
-            HeaderIconButton icon=(HeaderIconButton)tools.getChildAt(1);test.runOnMainSync(()->icon.setIcon(R.drawable.ic_back));SystemClock.sleep(45);
-            float[] mix={0,0};test.runOnMainSync(()->{try{mix[0]=number(icon,"blend");icon.setIcon(R.drawable.ic_favorite);mix[1]=number(icon,"blend");}catch(Exception e){throw new RuntimeException(e);}});
-            require(Math.abs(mix[1]-(1-mix[0]))<.02f,"icon reversal preserves its visible blend");
+            HeaderIconButton icon=(HeaderIconButton)tools.getChildAt(1);
+            test.runOnMainSync(() -> {
+                AnimatedStateListDrawable states = (AnimatedStateListDrawable) icon.getDrawable();
+                icon.setActivated(true);
+                Drawable morph = states.getCurrent();
+                require(morph instanceof AnimatedVectorDrawable, "header changes its outline with a vector animation");
+                icon.setActivated(false);
+                require(states.getCurrent() == morph, "reversing the header icon keeps the same running vector");
+            });
             test.runOnMainSync(()->icon.setPressed(true));SystemClock.sleep(100);
             require(icon.getScaleX()==1&&icon.getScaleY()==1&&number(icon,"glyphScale")<.98f,"only the glyph compresses, not the touch area");test.runOnMainSync(()->icon.setPressed(false));SystemClock.sleep(350);
             @SuppressWarnings("unchecked") List<Photo> photos=(List<Photo>)get("photos");Photo favorite=photos.get(1),trash=photos.get(2);
@@ -74,19 +83,88 @@ final class TransitionChecks {
             test.runOnMainSync(()->{try{call("toggleFavorites");}catch(Exception e){throw new RuntimeException(e);}});await(()->!flag("pageChanging")&&flag("photoAvailable"),"cached favorite mode ready");
             require(favoriteRow==get("actions"),"switching back reuses the same footer and button instances");
             test.runOnMainSync(()->{try{call("toggleFavorites");}catch(Exception e){throw new RuntimeException(e);}});await(()->!flag("pageChanging")&&flag("photoAvailable"),"review restored before detail");
+            test.runOnMainSync(() -> {
+                try {
+                    call("toggleTrash");
+                    android.animation.ValueAnimator switcher = (android.animation.ValueAnimator)get("pageMotion");
+                    require(switcher != null, "warm trash switch starts immediately");
+                    switcher.setCurrentPlayTime(93);
+                    Object layer = get("pageGhost");
+                    android.graphics.RectF frame = (android.graphics.RectF)member(layer,"frame");
+                    require(!frame.isEmpty() && ((View)get("canvas")).getAlpha()==0,
+                            "one morphing frame owns the photo during aspect ratio changes");
+                    require(!((View)get("flutterDock")).isEnabled(), "outgoing dock stops taking input");
+                    call("toggleTrash");
+                    require(get("pageGhost")!=null && flag("pageChanging"), "reversal keeps a composite of the in-flight frame");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            await(() -> !flag("pageChanging") && flag("photoAvailable"), "review settles after fast return");
+            require(get("pageGhost")==null && ((View)get("canvas")).getAlpha()==1 &&
+                    ((View)get("flutterDock")).isEnabled(), "photo and dock reclaim input after reversal");
             int generation=(int)get("imageGeneration");Object bitmap=get("displayedImage");
             Instrumentation.ActivityMonitor viewer=test.addMonitor(PhotoViewerActivity.class.getName(),null,false);
             test.runOnMainSync(()->{try{call("openDetails");}catch(Exception e){throw new RuntimeException(e);}});Activity opened=test.waitForMonitorWithTimeout(viewer,5000);require(opened!=null,"detail opens from a ready review image");test.removeMonitor(viewer);test.runOnMainSync(opened::finish);SystemClock.sleep(450);
             require(bitmap==get("displayedImage")&&generation==(int)get("imageGeneration"),"returning from details preserves the clear image and generation");
-            Dialog[] dialog={null};View[] host={null};test.runOnMainSync(()->{dialog[0]=PhotoSheet.create(activity);TextView first=new TextView(activity);first.setText("Menu");PhotoSheet.show(activity,dialog[0],first,dp(240));host[0]=(View)first.getParent();});SystemClock.sleep(300);int windowHeight=dialog[0].getWindow().getAttributes().height;
+            checkMenu(last);
+            Dialog[] dialog={null};View[] host={null};test.runOnMainSync(()->{dialog[0]=PhotoSheet.create(activity);TextView first=new TextView(activity);first.setText("Menu");PhotoSheet.show(activity,dialog[0],first,dp(240));host[0]=(View)first.getParent();
+                try {
+                    android.graphics.RectF body = (android.graphics.RectF)member(host[0],"body");
+                    require(body.top >= activity.getWindowManager().getCurrentWindowMetrics().getBounds().height()-1,
+                            "sheet starts below the window even before the first measure");
+                } catch (Exception e) { throw new RuntimeException(e); }
+            });SystemClock.sleep(300);int windowHeight=dialog[0].getWindow().getAttributes().height;
+            require(((View)get("flutterDock")).getAlpha()==0 && ((View)get("actionBar")).getAlpha()==0,
+                    "sheet conceals both dock renderers: flutter="+((View)get("flutterDock")).getAlpha()
+                    +" native="+((View)get("actionBar")).getAlpha()+" visible="+flag("sheetVisible"));
             test.runOnMainSync(()->{require(dialog[0]==PhotoSheet.create(activity),"menu subpage reuses the same dialog");TextView second=new TextView(activity);second.setText("Settings");PhotoSheet.show(activity,dialog[0],second,dp(400));});SystemClock.sleep(70);
             require(windowHeight==dialog[0].getWindow().getAttributes().height,"sheet morph keeps window geometry and scrim stable");SystemClock.sleep(300);
             require(((ViewGroup)host[0]).getChildCount()==1,"completed sheet transition removes outgoing content");test.runOnMainSync(dialog[0]::dismiss);
+            await(() -> ((View)get("actionBar")).getAlpha()==1 && ((View)get("flutterDock")).getAlpha()==1,
+                    "dismissing sheet restores the review dock");
+            checks++;
             result.putString("stream",checks+" transition checks passed; anchored capsule; zero spring layouts; reversible glyph; cold decode cancellation; detail cache; one sheet window\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally{release.countDown();if(activity!=null)test.runOnMainSync(activity::finish);}
         test.finish(code,result);
     }
+    private void checkMenu(View anchor) throws Exception {
+        Dialog[] popup = {null};
+        test.runOnMainSync(() -> {
+            anchor.performClick();
+            popup[0] = PhotoSheet.create(activity);
+            require(popup[0].isShowing(), "more opens a window");
+        });
+        await(() -> ((ViewGroup) popup[0].findViewById(android.R.id.content)).getChildAt(0).isLaidOut(),
+                "popup host laid out");
+        test.runOnMainSync(() -> {
+            try {
+                ViewGroup host = (ViewGroup)((ViewGroup)popup[0].findViewById(android.R.id.content)).getChildAt(0);
+                android.animation.ValueAnimator motion = (android.animation.ValueAnimator)member(host,"motion");
+                require(motion != null, "popup has an opening spring");
+                motion.setCurrentPlayTime(95);
+                android.graphics.RectF body = (android.graphics.RectF)member(host,"body");
+                android.graphics.RectF origin = (android.graphics.RectF)member(host,"source");
+                int[] position = new int[2];
+                anchor.getLocationInWindow(position);
+                require(Math.abs(origin.centerX()-position[0]-anchor.getWidth()/2f)<1,
+                        "popup begins at the ellipsis");
+                require(body.width()>origin.width() && body.width()<host.getChildAt(0).getWidth(),
+                        "opening has an intermediate size");
+                android.graphics.RectF before = new android.graphics.RectF(body);
+                popup[0].dismiss();
+                require(before.equals(body), "closing mid-expansion preserves both drawn edges");
+                require(!flag("sheetVisible"), "top popup leaves the review dock in place");
+            } catch(Exception error) { throw new RuntimeException(error); }
+        });
+        await(() -> !popup[0].isShowing(), "interrupted popup closes");
+    }
+
+    private static Object member(Object target, String name) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
+    }
+
     private void sendCapsuleTouch(ToolCapsule tools,int action,int x) {
         long now=SystemClock.uptimeMillis();
         MotionEvent event=MotionEvent.obtain(now,now,action,dp(x),dp(22),0);

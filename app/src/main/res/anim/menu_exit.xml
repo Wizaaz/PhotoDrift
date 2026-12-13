@@ -1,4 +1,0 @@
-<set xmlns:android="http://schemas.android.com/apk/res/android">
-    <alpha android:fromAlpha="1" android:toAlpha="0" android:duration="180" />
-    <translate android:fromYDelta="0" android:toYDelta="16%" android:duration="240" />
-</set>

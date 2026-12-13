@@ -3,57 +3,47 @@ package com.wizaaa.photodrift;
 import android.graphics.Path;
 import android.graphics.RectF;
 
-/** Rounded-superellipse corners shared by every PhotoDrift surface. */
+/** Native counterpart to Prism AppCorner and AppShape. Values are in dp. */
 final class ContinuousCorner {
-    static final int PHOTO_RADIUS_DP = 56;
-    private static final int STEPS = 24;
-    private static final double POWER = .74;
-    private static final float[] SINE = new float[STEPS+1];
-    private static final float[] COSINE = new float[STEPS+1];
-    static {
-        for(int i=1;i<STEPS;i++){
-            double angle=Math.PI*.5*i/STEPS;
-            SINE[i]=(float)Math.pow(Math.sin(angle),POWER);
-            COSINE[i]=(float)Math.pow(Math.cos(angle),POWER);
-        }
-        COSINE[0]=SINE[STEPS]=1;
-    }
-    private ContinuousCorner() { }
+    static final int MEDIUM = 16;
+    static final int LARGE = 20;
+    static final int XL = 24;
+    static final int CARD = 28;
+    static final int SHEET = 34;
+    static final int FULL = 1000;
+    // Preserve the broad shoulders of the full-size photo, including the handoff snapshot.
+    static final int PHOTO_RADIUS_DP = 44;
+
+    private ContinuousCorner() {}
 
     static void set(Path path, RectF rect, float requestedRadius) {
-        path.reset();
-        float radius=Math.max(0,Math.min(requestedRadius,Math.min(rect.width(),rect.height())/2f));
-        if(radius<=0){path.addRect(rect,Path.Direction.CW);return;}
-        // Let the ends become truly round as the radius approaches half the short side.
-        float half=Math.min(rect.width(),rect.height())/2f;
-        float roundness=Math.max(0,(radius/half-.75f)*4);
-        if(roundness>=1){path.addRoundRect(rect,radius,radius,Path.Direction.CW);return;}
-        path.moveTo(rect.left+radius,rect.top);
-        path.lineTo(rect.right-radius,rect.top);
-        corner(path,rect.right-radius,rect.top+radius,radius,0,roundness);
-        path.lineTo(rect.right,rect.bottom-radius);
-        corner(path,rect.right-radius,rect.bottom-radius,radius,1,roundness);
-        path.lineTo(rect.left+radius,rect.bottom);
-        corner(path,rect.left+radius,rect.bottom-radius,radius,2,roundness);
-        path.lineTo(rect.left,rect.top+radius);
-        corner(path,rect.left+radius,rect.top+radius,radius,3,roundness);
-        path.close();
-    }
-
-    private static void corner(Path path,float cx,float cy,float radius,int quarter,float roundness){
-        for(int i=1;i<=STEPS;i++){
-            float s=SINE[i],c=COSINE[i];
-            if(roundness>0){
-                double a=Math.PI*.5*i/STEPS;
-                s+=(float)(Math.sin(a)-s)*roundness;
-                c+=(float)(Math.cos(a)-c)*roundness;
-            }
-            float x,y;
-            if(quarter==0){x=cx+radius*s;y=cy-radius*c;}
-            else if(quarter==1){x=cx+radius*c;y=cy+radius*s;}
-            else if(quarter==2){x=cx-radius*s;y=cy+radius*c;}
-            else{x=cx-radius*c;y=cy-radius*s;}
-            path.lineTo(x,y);
+        path.rewind();
+        if (rect.isEmpty()) return;
+        float half = Math.min(rect.width(), rect.height()) / 2f;
+        float r = Math.max(0, Math.min(requestedRadius, half));
+        if (r == 0 || r == half) {
+            path.addRoundRect(rect, r, r, Path.Direction.CW);
+            return;
         }
+        // Two mirrored cubics per corner. The diagonal stays at the same inset as
+        // a circle of radius r, while the shoulder meets the straight edge flat.
+        float span = Math.min(1.5f * r, half);
+        float diagonal = .29289322f * r;
+        float handle = Math.min(.88f * r, span * .8f);
+        float l = rect.left, t = rect.top, b = rect.bottom, x = rect.right;
+        path.moveTo(l + span, t);
+        path.lineTo(x - span, t);
+        path.cubicTo(x-handle, t, x-2*diagonal, t, x-diagonal, t+diagonal);
+        path.cubicTo(x, t+2*diagonal, x, t+handle, x, t+span);
+        path.lineTo(x, b-span);
+        path.cubicTo(x, b-handle, x, b-2*diagonal, x-diagonal, b-diagonal);
+        path.cubicTo(x-2*diagonal, b, x-handle, b, x-span, b);
+        path.lineTo(l+span, b);
+        path.cubicTo(l+handle, b, l+2*diagonal, b, l+diagonal, b-diagonal);
+        path.cubicTo(l, b-2*diagonal, l, b-handle, l, b-span);
+        path.lineTo(l, t+span);
+        path.cubicTo(l, t+handle, l, t+2*diagonal, l+diagonal, t+diagonal);
+        path.cubicTo(l+2*diagonal, t, l+handle, t, l+span, t);
+        path.close();
     }
 }

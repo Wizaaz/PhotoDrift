@@ -40,16 +40,14 @@ final class PhotoActionButton extends LinearLayout {
         int neutral = context.getColor(R.color.ink);
         int recycle = context.getColor(R.color.recycle);
         boolean back = caption.equals("返回整理");
-        boolean destructive = !compact && caption.contains("回收");
-        ink = compact ? context.getColor(R.color.secondary_ink)
-                : back ? neutral : destructive ? recycle : AppAppearance.onSurface(context);
-        activeInk = compact ? AppAppearance.accent(context) : ink;
+        boolean destructive = caption.equals("全部回收") || caption.equals("回收1000张");
+        ink = destructive ? recycle : compact || back ? neutral : AppAppearance.onSurface(context);
+        activeInk = compact && !destructive ? AppAppearance.accent(context) : ink;
         displayedIconTint = displayedLabelTint = ink;
-        int fill = compact || back ? Color.TRANSPARENT
-                : destructive ? context.getColor(R.color.block_surface) : AppAppearance.surface(context);
-        ContinuousCornerDrawable plate = new ContinuousCornerDrawable(fill, dp(100));
+        int fill = compact || back ? Color.TRANSPARENT : AppAppearance.surface(context);
+        ContinuousCornerDrawable plate = new ContinuousCornerDrawable(fill, dp(ContinuousCorner.FULL));
         RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf((ink & 0xFFFFFF) | (compact ? 0 : 0x19000000)),
-                plate, new ContinuousCornerDrawable(Color.WHITE, dp(100)));
+                plate, new ContinuousCornerDrawable(Color.WHITE, dp(ContinuousCorner.FULL)));
         int inset = dp(compact ? 2 : 0);
         ripple.setLayerInset(0, inset, 0, inset, 0);
         ripple.setLayerInset(1, inset, 0, inset, 0);
@@ -67,17 +65,17 @@ final class PhotoActionButton extends LinearLayout {
         icon.setImageResource(drawable);
         icon.setImageTintList(ColorStateList.valueOf(ink));
         icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        int iconSize = dp(compact ? 28 : 20);
+        int iconSize = dp(compact ? 25 : 20);
         addView(icon, new LayoutParams(iconSize, iconSize));
 
-        String text = back ? "返回" : caption.equals("撤回这张") ? "撤回" : caption;
+        String text = caption;
         if (caption.matches("回收\\d+张")) text = caption.substring(0, caption.length() - 1);
         float fontScale = getResources().getConfiguration().fontScale;
         if (!compact && (text.length() > 2 || fontScale > 1.3f)) icon.setVisibility(GONE);
         label = new TextView(context);
         label.setText(text);
         label.setTextColor(ink);
-        label.setTextSize(compact ? 10 : 14);
+        label.setTextSize(compact ? 11 : 14);
         if (compact) {
             label.setIncludeFontPadding(false);
             label.setLineHeight(Math.round(label.getTextSize() * 1.45f));

@@ -1,11 +1,15 @@
-# Google Material Design Icons
+# PhotoDrift artwork
 
-The `ic_more`, `ic_restore`, and `ic_up` VectorDrawables are converted from Google's rounded Material Design Icons SVG paths.
+The native controls and Flutter dock use Phosphor Fill and Bold paths from
+[@phosphor-icons/core 2.1.1](https://github.com/phosphor-icons/core).
+PhotoDrift adapts these paths for interactive motion, including a hinged bin lid.
+The generator uses Morphicons 2.0.2 for path correspondence and interpolation.
+Their MIT notices are distributed in `app/src/main/assets/licenses/`.
 
-Source: https://github.com/google/material-design-icons
+The adaptive launcher artwork is original to PhotoDrift.
 
-Copyright Google. Licensed under the Apache License, Version 2.0; see `material-icons-LICENSE.txt`.
+## Motion
 
-The PhotoDrift launcher icon is original project artwork, not a Google icon.
-
-The navigation, heart, trash and open-gallery stroke paths were redrawn for PhotoDrift 0.5.0.
+PhotoSheet and PlatterMotion adapt the popup trajectory, timing and corner response
+from [prism_ui popup.dart](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/popup.dart)
+by chen08209 (GPL-3.0) to Android Canvas and ValueAnimator.

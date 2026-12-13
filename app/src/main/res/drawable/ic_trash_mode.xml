@@ -1,0 +1,6 @@
+<animated-selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/trash_active" android:state_activated="true" android:drawable="@drawable/ic_back" />
+    <item android:id="@+id/trash_idle" android:drawable="@drawable/ic_trash" />
+    <transition android:fromId="@id/trash_idle" android:toId="@id/trash_active"
+        android:drawable="@drawable/avd_trash_back" android:reversible="true" />
+</animated-selector>

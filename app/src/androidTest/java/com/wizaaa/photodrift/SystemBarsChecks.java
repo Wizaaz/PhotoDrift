@@ -32,14 +32,16 @@ final class SystemBarsChecks {
                 SystemClock.sleep(30);
             }
             require(laidOut[0],"review stage laid out");
-            int[] navigation=new int[2],size=new int[2];
+            int[] navigation=new int[2],size=new int[2],status=new int[1];
             test.runOnMainSync(()->{
                 View root=view(target,"root"),deck=view(target,"deck"),controls=view(target,"actionBar");
                 Insets bars=root.getRootWindowInsets().getInsets(WindowInsets.Type.navigationBars());
                 navigation[0]=bars.bottom;
                 navigation[1]=root.getRootWindowInsets().getInsets(WindowInsets.Type.tappableElement()).bottom;
+                status[0]=root.getRootWindowInsets().getInsets(WindowInsets.Type.statusBars()|WindowInsets.Type.displayCutout()).top;
                 size[0]=root.getRootView().getWidth();size[1]=root.getRootView().getHeight();
                 int[] position=new int[2];deck.getLocationOnScreen(position);
+                require(position[1]==0,"photo stage starts at the top of the window");
                 require(position[1]+deck.getHeight()==size[1],"photo stage extends through the system navigation area");
                 controls.getLocationOnScreen(position);
                 require(position[1]+controls.getHeight()<=size[1]-bars.bottom,"buttons remain above the system gesture area");
@@ -110,7 +112,35 @@ final class SystemBarsChecks {
                             "photo still shows below the system handle: "+Integer.toHexString(pixel));
                 }
             } finally {crossing.recycle();}
-            result.putString("stream","system bar checks passed; navigationInset="+navigation[0]+"; threeButton="+(navigation[1]>0)+"\n");code=Activity.RESULT_OK;
+            int[] statusProbe = new int[3];
+            test.runOnMainSync(() -> {
+                PhotoStage deck = (PhotoStage) view(target, "deck");
+                SwipeCard card = sampleCard[0];
+                int[] position = new int[2];
+                deck.getLocationOnScreen(position);
+                card.setTranslationY(status[0] - card.getTop() - card.getHeight() / 2f);
+                int edge = position[1] + status[0];
+                int margin = Math.round(3 * deck.getResources().getDisplayMetrics().density);
+                statusProbe[0] = position[0] + Math.round(deck.getWidth() * .44f);
+                statusProbe[1] = edge - margin;
+                statusProbe[2] = edge + margin;
+            });
+            Bitmap topCrossing = null;
+            long topDeadline = SystemClock.uptimeMillis() + 2500;
+            do {
+                if (topCrossing != null) topCrossing.recycle();
+                topCrossing = test.getUiAutomation().takeScreenshot();
+                if (near(topCrossing.getPixel(statusProbe[0], statusProbe[2]), probe)) break;
+                SystemClock.sleep(60);
+            } while (SystemClock.uptimeMillis() < topDeadline);
+            try {
+                save(test, topCrossing, "status-bar-photo-crossing.png");
+                require(near(topCrossing.getPixel(statusProbe[0], statusProbe[2]), probe),
+                        "moving photo is visible below the status bar");
+                require(near(topCrossing.getPixel(statusProbe[0], statusProbe[1]), probe),
+                        "moving photo continues behind the status bar without a seam");
+            } finally { topCrossing.recycle(); }
+            result.putString("stream","status and navigation bar checks passed; navigationInset="+navigation[0]+"; threeButton="+(navigation[1]>0)+"\n");code=Activity.RESULT_OK;
         } catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally {if(activity!=null){Activity target=activity;test.runOnMainSync(target::finish);}}
         test.finish(code,result);

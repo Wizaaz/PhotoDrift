@@ -47,6 +47,7 @@ final class StageChecks {
                 @SuppressWarnings("unchecked") List<Photo> photos=(List<Photo>)get("photos");List<Photo> selected=new ArrayList<>();
                 for(long id:new long[]{wide,tall,last})for(Photo photo:photos)if(photo.id==id)selected.add(photo);
                 if(selected.size()!=3)throw new IllegalStateException("fixtures were not scanned");photos.clear();photos.addAll(selected);
+                field("reviewAlbumId").set(activity,null);
                 field("current").setInt(activity,0);field("favoritesMode").setBoolean(activity,false);field("trashMode").setBoolean(activity,false);render();
             }catch(Exception error){throw new RuntimeException(error);}});ready(wide);
             Instrumentation.ActivityMonitor details=test.addMonitor(PhotoViewerActivity.class.getName(),null,false);
@@ -54,13 +55,12 @@ final class StageChecks {
             require(details.getHits()==0&&current().id==wide,"tapping blank space does not open details");
             drag(point[0],point[1],0,-dp(180));ready(tall);
             require(current().id==tall,"blank below an ultra-wide photo goes to next");
-            point=blank(false);drag(point[0],point[1],0,dp(180));ready(wide);
+            point=blank(false);dragPreviousFromTop(point[0],point[1]);ready(wide);
             require(current().id==wide,"blank beside an ultra-tall photo goes to previous");
             int before=current().status;point=blank(true);
-            drag(point[0],point[1],dp(160),0);ready(wide);
-            require(current().status==before,"horizontal blank-space drag never recycles");
-            drag(point[0],point[1],-dp(160),0);ready(wide);
-            require(current().status==before,"horizontal blank-space drag never favorites");
+            previewHorizontal(point[0], point[1], 1);ready(wide);
+            previewHorizontal(point[0], point[1], -1);ready(wide);
+            require(current().status==before,"cancelling a horizontal blank-space drag leaves the photo unchanged");
             long start=SystemClock.uptimeMillis();pointer(start,MotionEvent.ACTION_DOWN,point[0],point[1]);
             pointer(start,MotionEvent.ACTION_MOVE,point[0]+dp(8),point[1]-dp(140));SystemClock.sleep(80);
             pointer(start,MotionEvent.ACTION_MOVE,point[0],point[1]);SystemClock.sleep(40);
@@ -77,6 +77,21 @@ final class StageChecks {
             Activity viewer=test.waitForMonitorWithTimeout(details,5000);
             require(viewer!=null,"photo tap still opens details");test.removeMonitor(details);
             test.runOnMainSync(viewer::finish);ready(last);
+            Photo widePhoto = ((List<Photo>)get("photos")).get(0);
+            Photo tallPhoto = ((List<Photo>)get("photos")).get(1);
+            test.runOnMainSync(() -> {
+                try {
+                    for (Photo item : (List<Photo>) get("photos")) item.pending = true;
+                    field("current").setInt(activity, 0);
+                    render();
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            ready(wide);
+            point=blank(true);drag(point[0],point[1],-dp(180),0);ready(tall);
+            require(widePhoto.status==2,"left swipe from blank space favorites the photo and advances");
+            Rect stage=bounds((View)get("deck")), tallBounds=bounds((View)get("canvas"));
+            drag((stage.left+tallBounds.left)/2f,stage.centerY(),dp(180),0);ready(last);
+            require(SwipeDecision.queued(tallPhoto.status),"right swipe from blank space queues the photo and advances");
             test.runOnMainSync(()->{try{field("favoritesMode").setBoolean(activity,true);((List<Photo>)get("photos")).get(0).status=2;render();}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(400);
             View overview=(View)get("overviewButton"),favorite=(View)get("favoritesButton");ViewGroup tools=(ViewGroup)overview.getParent();
             require(tools==favorite.getParent()&&tools.getBackground() instanceof FloatingSurface,"overview shares the same capsule and parent as other tools");
@@ -118,6 +133,41 @@ final class StageChecks {
         return new float[]{stage.left+dp(4),stage.centerY()};
     }
     private Rect bounds(View view){Rect rect=new Rect();test.runOnMainSync(()->view.getGlobalVisibleRect(rect));return rect;}
+
+    private void dragPreviousFromTop(float x, float y) throws Exception {
+        View front = (View) get("canvas"), preview = (View) get("backCard");
+        long start = SystemClock.uptimeMillis();
+        pointer(start, MotionEvent.ACTION_DOWN, x, y);
+        pointer(start, MotionEvent.ACTION_MOVE, x, y + dp(48));
+        test.waitForIdleSync();
+        float[] near = {0};
+        test.runOnMainSync(() -> near[0] = preview.getTranslationY());
+        pointer(start, MotionEvent.ACTION_MOVE, x, y + dp(180));
+        test.runOnMainSync(() -> {
+            if (near[0] >= 0 || preview.getTranslationY() <= near[0] || preview.getZ() <= front.getZ()) {
+                throw new AssertionError("previous photo must descend from above the current photo");
+            }
+        });
+        checks++;
+        pointer(start, MotionEvent.ACTION_UP, x, y + dp(180));
+    }
+
+    private void previewHorizontal(float x, float y, int sign) throws Exception {
+        long start = SystemClock.uptimeMillis();
+        pointer(start, MotionEvent.ACTION_DOWN, x, y);
+        pointer(start, MotionEvent.ACTION_MOVE, x + sign * dp(48), y);
+        boolean[] tracked = {false};
+        test.runOnMainSync(() -> {
+            try {
+                View card = (View) get("canvas");
+                tracked[0] = card.getTranslationX() * sign >= dp(47) && (Float)get("dragProgress") > 0
+                        && (sign > 0 ? "right" : "left").equals(get("dragDirection"));
+            } catch (Exception error) { throw new RuntimeException(error); }
+        });
+        pointer(start, MotionEvent.ACTION_CANCEL, x + sign * dp(48), y);
+        require(tracked[0], "horizontal blank-space drag moves the card and sets action feedback");
+    }
+
     private void drag(float x,float y,float dx,float dy){long start=SystemClock.uptimeMillis();pointer(start,MotionEvent.ACTION_DOWN,x,y);for(int i=1;i<=12;i++){SystemClock.sleep(20);pointer(start,MotionEvent.ACTION_MOVE,x+dx*i/12,y+dy*i/12);}pointer(start,MotionEvent.ACTION_UP,x+dx,y+dy);SystemClock.sleep(450);}
     private void tap(float x,float y){long start=SystemClock.uptimeMillis();pointer(start,MotionEvent.ACTION_DOWN,x,y);SystemClock.sleep(30);pointer(start,MotionEvent.ACTION_UP,x,y);SystemClock.sleep(400);}
     private void pointer(long start,int action,float x,float y){MotionEvent event=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,x,y,0);test.sendPointerSync(event);event.recycle();}

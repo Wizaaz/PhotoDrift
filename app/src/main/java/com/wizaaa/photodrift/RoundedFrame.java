@@ -13,7 +13,7 @@ class RoundedFrame extends FrameLayout {
     private final Path clip = new Path();
     private final float radius;
 
-    RoundedFrame(Context context) { this(context, 24); }
+    RoundedFrame(Context context) { this(context, ContinuousCorner.XL); }
 
     RoundedFrame(Context context, float radiusDp) {
         super(context);

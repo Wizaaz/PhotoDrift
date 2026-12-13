@@ -13,9 +13,11 @@ final class PhotoMotion {
     }
 
     static float position(float start, float end, float velocity, float fraction, long duration) {
-        float t = Math.max(0, Math.min(1, fraction));
-        float blend = t * t * (3 - 2 * t);
-        float momentum = t * (1 - t) * (1 - t);
-        return start + (end - start) * blend + velocity * (duration / 1000f) * momentum;
+        double t = Math.max(0, Math.min(1, fraction));
+        double remaining = 1 - t;
+        // Carry the finger's velocity into release, then finish with zero velocity and acceleration.
+        double blend = t * t * (6 - 8 * t + 3 * t * t);
+        double momentum = t * remaining * remaining * remaining;
+        return (float) (start + (end - start) * blend + velocity * (duration / 1000.0) * momentum);
     }
 }

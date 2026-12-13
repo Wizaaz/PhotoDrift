@@ -48,10 +48,14 @@ final class DockChecks {
             });
             try(FileOutputStream out=new FileOutputStream(new File(folder,"photo-crosses-footer.png"))){captured[0].compress(Bitmap.CompressFormat.PNG,100,out);}captured[0].recycle();
             if(Math.abs(Color.green(pixel[0])-214)>12||Math.abs(Color.red(pixel[0])-24)>12)throw new AssertionError("photo clipped at footer: "+Integer.toHexString(pixel[0]));checks++;
+            ImageView nextImage=(ImageView)field("backImage").get(target);
+            View preview=(View)field("backCard").get(target);
+            Drawable stacked=preview.getVisibility()==View.VISIBLE?nextImage.getDrawable():null;
             long start=SystemClock.uptimeMillis();
             test.runOnMainSync(()->{MotionEvent down=MotionEvent.obtain(start,start,MotionEvent.ACTION_DOWN,200,300,0);card.onTouchEvent(down);down.recycle();MotionEvent move=MotionEvent.obtain(start,start+100,MotionEvent.ACTION_MOVE,520,300,0);card.onTouchEvent(move);move.recycle();});
-            View preview=(View)field("backCard").get(target);
-            if(preview.getVisibility()==View.VISIBLE&&preview.getAlpha()>.05f)throw new AssertionError("horizontal decision reveals an unrelated photo strip");checks++;
+            if(stacked!=null && (preview.getVisibility()!=View.VISIBLE || nextImage.getDrawable()!=stacked))
+                throw new AssertionError("horizontal decision replaced the next photo already behind the active one");
+            checks++;
             test.runOnMainSync(()->{MotionEvent cancel=MotionEvent.obtain(start,start+150,MotionEvent.ACTION_CANCEL,520,300,0);card.onTouchEvent(cancel);cancel.recycle();});SystemClock.sleep(600);
             test.runOnMainSync(()->{for(int i=0;i<dock.getChildCount();i++)dock.getChildAt(i).setEnabled(true);});
             int firstWidth=dock.getChildAt(0).getWidth();
