@@ -12,7 +12,6 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
 
 final class ZoomPhotoView extends View {
@@ -24,6 +23,7 @@ final class ZoomPhotoView extends View {
     private Bitmap bitmap;
     private ValueAnimator zoomAnimator;
     private Bundle pendingRestore;
+    private ViewerTransition transition;
 
     ZoomPhotoView(Context context) {
         super(context);
@@ -42,7 +42,7 @@ final class ZoomPhotoView extends View {
         gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent event) { return true; }
             @Override public boolean onScroll(MotionEvent first, MotionEvent current, float dx, float dy) {
-                if (!scaling.isInProgress()) { transform.pan(-dx, -dy); changed(); }
+                if (transform.zoom > 1 && !scaling.isInProgress()) { transform.pan(-dx, -dy); changed(); }
                 return true;
             }
             @Override public boolean onDoubleTap(MotionEvent event) {
@@ -52,6 +52,8 @@ final class ZoomPhotoView extends View {
             @Override public boolean onSingleTapConfirmed(MotionEvent event) { return performClick(); }
         });
     }
+
+    void setTransition(ViewerTransition value) { transition = value; }
 
     void setBitmap(Bitmap value) {
         bitmap = value;
@@ -73,13 +75,15 @@ final class ZoomPhotoView extends View {
         super.onDraw(canvas);
         if (bitmap == null) return;
         destination.set(transform.x, transform.y, transform.x + transform.width(), transform.y + transform.height());
-        canvas.drawBitmap(bitmap, null, destination, paint);
+        if (transition != null) transition.draw(canvas, bitmap, destination, paint);
+        else canvas.drawBitmap(bitmap, null, destination, paint);
     }
 
     // GestureDetector's confirmed tap calls performClick; zoom also has explicit accessibility actions.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) cancelZoom();
+        if (transition != null && transition.touch(event, transform.zoom == 1)) return true;
         scaling.onTouchEvent(event);
         gestures.onTouchEvent(event);
         return true;
@@ -92,8 +96,8 @@ final class ZoomPhotoView extends View {
         cancelZoom();
         if (!ValueAnimator.areAnimatorsEnabled()) { transform.scaleTo(target, focusX, focusY); changed(); return; }
         zoomAnimator = ValueAnimator.ofFloat(transform.zoom, target);
-        zoomAnimator.setDuration(260);
-        zoomAnimator.setInterpolator(new DecelerateInterpolator(1.5f));
+        zoomAnimator.setDuration(340);
+        zoomAnimator.setInterpolator(t -> Math.min(1, PlatterMotion.settle(t*.34f, .34f, 455, .9f)));
         zoomAnimator.addUpdateListener(animation -> {
             transform.scaleTo((float) animation.getAnimatedValue(), focusX, focusY);
             changed();
@@ -137,6 +141,6 @@ final class ZoomPhotoView extends View {
         return super.performAccessibilityAction(action, arguments);
     }
 
-    private void cancelZoom() { if (zoomAnimator != null) { zoomAnimator.cancel(); zoomAnimator = null; } }
+    void cancelZoom() { if (zoomAnimator != null) { zoomAnimator.cancel(); zoomAnimator = null; } }
     @Override protected void onDetachedFromWindow() { cancelZoom(); super.onDetachedFromWindow(); }
 }

@@ -6,6 +6,8 @@
 
 支持 Android 16 及以上版本（API 36+）。首次打开时可以授权访问所有照片，也可以只允许访问选定的照片。
 
+本分支的 [0.9.9-preview.1 预发行版](https://github.com/Wizaaz/PhotoDrift/releases/tag/v0.9.9-preview.1) 使用独立包名 `com.wizaaa.photodrift.preview`，可以和正式版同时安装。两个版本的整理进度、待回收队列和权限各自独立。系统相册中的收藏和回收操作仍会影响同一批照片。完成下方的 Flutter AAR 构建后，运行 `./gradlew assemblePreview` 即可生成预览包。
+
 ## 整理照片
 
 | 手势 | 整理 | 收藏夹 | 待回收 |
@@ -15,9 +17,9 @@
 | 左滑 | 收藏 | 保持收藏并看下一张 | 改为收藏 |
 | 右滑 | 加入待回收 | 加入待回收 | 保持待回收 |
 
-照片周围的空白处也能滑动。轻点照片打开详情，双击或双指缩放，放大后可以拖动查看。点日期旁的色样可查看并复制照片配色。
+照片周围的空白处也能滑动。拖动时，照片上方的圆环会显示操作进度。轻点照片可从原位打开详情，双击或双指缩放，放大后可以拖动查看。恢复到整张照片后，下拉可回到整理页，轻拉松手则回弹。点日期旁的色样可查看并复制照片配色。
 
-**右滑不会立即删除原图。** 在「待回收」中可以撤回单张，或点「全部回收」并通过 Android 系统确认，将照片移入系统回收站。取消确认会保留队列。超过 1000 张时分批处理。系统回收站的保留时间由设备决定。
+**右滑不会立即删除原图。** 在「更多 → 待回收」中可以撤回单张，或点「全部回收」并通过 Android 系统确认，将照片移入系统回收站。取消确认会保留队列。超过 1000 张时分批处理。系统回收站的保留时间由设备决定。
 
 收藏操作会尝试通过 Android MediaStore 同步到系统相册。仅授权部分照片时，系统可能拒绝同步。不同厂商的相册对收藏标记的显示可能不同。
 
@@ -27,11 +29,11 @@
 - **日期**　在「更多 → 按时间整理」选择起止日期，包含结束当天。缺少拍摄日期时使用加入相册的日期。
 - **指定照片**　在「更多 → 选择照片」中选择本机照片。选择成功或按日期重新整理后会回到全部相册范围。
 - **增量刷新**　首次读取时随机排序。刷新只追加新照片，保留已有进度。主动重新整理会保留收藏并排除待回收照片。
-- **总览**　在收藏夹和待回收页点网格图标，可以直接定位照片。这两个列表覆盖整个图库，不受当前整理范围限制。
+- **收藏夹与待回收**　点右上角「更多」，第一排会显示两个列表和各自的张数。进入任一列表后，点左上角的网格图标打开总览，点箭头返回整理。这两个列表覆盖整个图库，不受当前整理范围限制。
 
 ## 外观与隐私
 
-「更多 → 外观」提供跟随系统、浅色和深色模式，以及包括纯黑、纯白在内的 11 种主题色。浅色使用浅灰背景和白色控件，深色主屏使用纯黑背景。拖动照片时，底栏胶囊跟随动作，松手后回到中性状态。
+「更多 → 外观」提供跟随系统、浅色和深色模式，以及包括纯黑、纯白在内的 11 种主题色。浅色使用浅灰背景和白色控件，深色主屏使用纯黑背景。整理页底部中央是收藏和待回收，两侧是上一张和下一张。按住按钮或滑动照片时，对应的按钮会展开显示操作名称。按住后滑出原按钮即可取消。
 
 照片读取、配色提取和整理记录都在本机完成。应用不上传原图，不提供云同步、视频整理或重复照片识别。卸载会清除应用内的进度、收藏记录和待回收队列，系统相册中的照片仍保留。应用数据库不参与云备份或跨设备迁移。
 
@@ -42,9 +44,9 @@
 3. 连接 Android 16 / 17 手机，启用开发者选项和 USB 调试，运行 `app`；或者在已配置 SDK 的电脑上执行 `./gradlew assembleDebug`。
 4. 首次启动点击“选择照片”。安装包在 `app/build/outputs/apk/debug/app-debug.apk`。
 
-项目使用 Java、Android 原生 View、MediaStore、SQLite 和 Google AndroidX DynamicAnimation。整理页的底栏通过 Flutter add-to-app 加载 [prism_ui 的 NavigationDock](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/navigation_dock.dart)。首次构建需要下载工具和依赖，应用运行时不需要联网。
+项目使用 Java、Android 原生 View、MediaStore、SQLite 和 Google AndroidX DynamicAnimation。整理页通过 Flutter add-to-app 加载[照片操作按钮](flutter_dock/lib/src/photo_actions.dart)。首次构建需要下载工具和依赖，应用运行时不需要联网。
 
-底栏上游版本记录在 `flutter_dock/pubspec.lock`。PhotoDrift 在 `flutter_dock/lib/src/prism/` 的底栏副本中增加了无选中状态，沿用 [prism_ui 的 GPL-3.0 许可证](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/LICENSE)。
+图标组件依赖的 prism_ui 版本记录在 `flutter_dock/pubspec.lock`。[弹簧动画](flutter_dock/lib/src/prism/dock_spring.dart)改编自 prism_ui 的 NavigationDock，沿用 [prism_ui 的 GPL-3.0 许可证](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/LICENSE)。
 
 应用内操作图标来自 [Phosphor](https://phosphoricons.com/)，变形轮廓由 [Morphicons](https://www.morphicons.com/) 生成。更新图标资产时运行 `npm install --prefix .toolchains/morphicons --ignore-scripts morphicons@2.0.2 @phosphor-icons/core@2.1.1 svgpath@2.6.0`，再运行 `node tools/generate_morph_icons.mjs`。
 

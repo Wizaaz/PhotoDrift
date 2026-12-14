@@ -95,6 +95,7 @@ final class PhotoSheet {
         final Path clip = new Path();
         final ArgbEvaluator colors = new ArgbEvaluator();
         float radius, dim, opacity = 1;
+        MenuGlyph menuGlyph;
         View current;
         boolean closing;
         ValueAnimator motion;
@@ -134,7 +135,14 @@ final class PhotoSheet {
                 anchor.getLocationInWindow(xy);
                 source.set(xy[0], xy[1], xy[0]+anchor.getWidth(), xy[1]+anchor.getHeight());
                 x = Math.max(left, Math.min(right - w, Math.round(source.right) - w));
-                y = Math.max(top, Math.min(bottom - h, Math.round(source.top - 8*d)));
+                int below = Math.round(source.bottom + 8*d);
+                // Keep the trigger visible. In very short multi-window layouts use all available height.
+                if (bottom - below >= 144*d) {
+                    y = below;
+                    h = Math.min(h, bottom - y);
+                } else y = top;
+                if (anchor instanceof android.widget.ImageView button && button.getDrawable() instanceof MenuGlyph glyph)
+                    menuGlyph = glyph;
             } else source.setEmpty();
 
             View old = current;
@@ -155,17 +163,21 @@ final class PhotoSheet {
         private void openPopup(RectF dest) {
             paint.setColor(getContext().getColor(R.color.header_controls));
             float w = dest.width(), dy = dest.centerY() - source.centerY();
-            float lift = Math.signum(dy) * (Math.min(1, Math.abs(dy)/(30*d))*23*d + .124f*Math.abs(dy));
+            float lift = Math.signum(dy) * Math.min(14*d, .08f*Math.abs(dy));
             animate(450, t -> {
                 float p = settle(t, .45f, 400, .754f);
-                float corners = settle(t-.07f, .38f, 324, .75f);
-                float scale = mix(.41f*Math.min(source.width(), source.height())/w, 1, p);
+                float corners = Math.min(1, settle(t-.025f, .425f, 365, .79f));
+                if (menuGlyph != null) menuGlyph.setLevel(Math.round(10000*ease((t-.04f)/.16f)));
+                opacity = ease(t/.065f);
+                float scale = mix(source.width()/w, 1, p);
                 float height = mix(w, dest.height(), p);
                 place(mix(source.centerX(), dest.centerX(), p),
                         source.centerY() + dy*p + lift*pulse(t,.098f,3.3f), w*scale, height*scale,
-                        Math.min(height/2, 24*d + w*.48f*(1-corners))*scale);
+                        mix(w/2, ContinuousCorner.CARD*d, corners)*scale);
                 dim = .14f * Math.min(1,p);
-                align(current, dest, scale, Math.min(1,p));
+                // Keep the tile icons inside the curved shoulders, including on short screens.
+                align(current, dest, contentScale(dest, ContinuousCorner.CARD*d), Math.min(1,p));
+                if (current instanceof PhotoMenu menu) menu.reveal(t);
             }, null);
         }
 
@@ -186,6 +198,7 @@ final class PhotoSheet {
             RectF from = new RectF(body);
             float r = radius, shade = dim, alpha = old.getAlpha(), s = old.getScaleX();
             int color = paint.getColor(), target = getContext().getColor(R.color.sheet_surface);
+            int level = menuGlyph == null ? 0 : menuGlyph.getLevel();
             old.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             float dx = old.getX()-from.centerX(), dy = old.getY()-from.centerY();
             animate(340, t -> {
@@ -193,6 +206,7 @@ final class PhotoSheet {
                 place(mix(from.centerX(),dest.centerX(),p), mix(from.centerY(),dest.centerY(),p),
                         mix(from.width(),dest.width(),p), mix(from.height(),dest.height(),p), mix(r,34*d,p));
                 float fade = ease(t/.14f);
+                if (menuGlyph != null) menuGlyph.setLevel(Math.round(level*(1-fade)));
                 dim = mix(shade,.24f,p);
                 paint.setColor((Integer)colors.evaluate(fade,color,target));
                 if (fade >= 1) {
@@ -209,8 +223,9 @@ final class PhotoSheet {
             if (current == null || body.isEmpty()) { dialog.finish(); return; }
             if (dialog.activity instanceof MainActivity main) main.setSheetVisible(false);
             RectF from = new RectF(body);
-            float shade = dim, r = radius;
+            float shade = dim, r = radius, startOpacity = opacity;
             boolean popup = !source.isEmpty();
+            int level = menuGlyph == null ? 0 : menuGlyph.getLevel();
             int n = getChildCount();
             float[] x = new float[n], y = new float[n], a = new float[n], s = new float[n];
             for (int i=0; i<n; i++) {
@@ -221,18 +236,20 @@ final class PhotoSheet {
                 s[i] = child.getScaleX();
             }
             float distance = Math.abs(source.centerY()-from.centerY());
-            float end = .41f*Math.min(source.width(),source.height())/Math.max(from.width(),from.height());
+            float end = source.width()/from.width();
             animate(popup ? 350 : 260, t -> {
                 float scale, alpha;
+                if (menuGlyph != null) menuGlyph.setLevel(Math.round(level*(1-ease((t-.04f)/.19f))));
                 if (popup) {
-                    float p = settle(t,.35f,165,.8f);
+                    float p = settle(t,.35f,255,.84f);
                     scale = mix(1,end,p);
                     float arc = Math.min(.21f*distance,22*d)*pulse(t,.072f,2.4f);
                     place(mix(from.centerX(),source.centerX(),p), mix(from.centerY(),source.centerY(),p)+arc,
                             from.width()*scale, mix(from.height(),from.width(),p)*scale,
                             mix(r,from.width()/2,p)*scale);
-                    alpha = 1-ease(t/.1f);
-                    opacity = 1-ease((t-.14f)/.18f);
+                    scale = contentScale(from, r);
+                    alpha = 1-ease((t-.025f)/.16f);
+                    opacity = startOpacity * (1-ease((t-.10f)/.15f));
                 } else {
                     float p = ease(t/.26f);
                     scale = mix(1,.93f,p);
@@ -244,6 +261,15 @@ final class PhotoSheet {
                 for (int i=0; i<n; i++) transform(getChildAt(i), body.centerX()+x[i]*scale,
                         body.centerY()+y[i]*scale,s[i]*scale,a[i]*alpha);
             }, dialog::finish);
+        }
+
+        // The corner cuts into the bounding box by (1 - cos(45°)) of its radius.
+        // Account only for the extra curvature relative to the captured content.
+        private float contentScale(RectF bounds, float baseRadius) {
+            float fit = Math.min(body.width()/bounds.width(), body.height()/bounds.height());
+            float inset = .32f * Math.max(0, radius - baseRadius*fit);
+            return Math.max(0, Math.min((body.width()-2*inset)/bounds.width(),
+                    (body.height()-2*inset)/bounds.height()));
         }
 
         private void place(float x, float y, float w, float h, float r) {
@@ -379,6 +405,7 @@ final class PhotoSheet {
                 tracking = dragging = false;
                 if (!body.contains(event.getX(),event.getY())) { close(); return true; }
                 if (current == null || current.getAlpha() < .65f || getChildCount() > 1) return true;
+                if (current instanceof PhotoMenu && motion != null && motion.getCurrentPlayTime() < 160) return true;
                 if (source.isEmpty() && motion == null && event.getY() < body.top + 60*d) {
                     tracking = true;
                     downX = event.getX();
@@ -396,6 +423,7 @@ final class PhotoSheet {
         }
 
         @Override protected void onDetachedFromWindow() {
+            if (menuGlyph != null) menuGlyph.setLevel(0);
             stop();
             super.onDetachedFromWindow();
         }

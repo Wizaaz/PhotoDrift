@@ -61,9 +61,9 @@ def main():
     for mode, color, label in [("浅色", "蓝色", "surface-light-blue"), ("浅色", "薄荷", "surface-light-mint"), ("浅色", "紫色", "surface-light-purple"), ("深色", "紫色", "surface-dark-purple")]:
         features.appearance(mode, color, label)
     features.appearance("跟随系统", "蓝色", "surface-system-blue")
-    qa.tap_text("收藏夹")
+    qa.open_collection("收藏夹")
     qa.screenshot("surface-grouped-overview")
-    qa.check(any(n.get("content-desc") == "总览" for n in qa.ui().iter("node")), "overview remains available in the shared colored capsule")
+    qa.check(any(n.get("content-desc") == "总览" for n in qa.ui().iter("node")), "overview remains available in the leading capsule")
     qa.tap_text("返回整理")
     qa.check(qa.APP not in qa.adb("logcat", "-d", "-b", "crash"), "no app crash in date/picker/theme flows")
     (qa.OUT / "refresh-control-results.json").write_text(json.dumps({"passed": qa.checks}, ensure_ascii=False, indent=2), encoding="utf-8")

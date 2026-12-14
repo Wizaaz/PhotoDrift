@@ -35,7 +35,7 @@ try:
     adb("shell","settings","put","system","font_scale","2.0")
     capture("design-large-text")
     nodes=list(ui().iter("node"))
-    for caption in ("回收","收藏","下一张"):
+    for caption in ("待回收","收藏","下一张"):
         button=next(n for n in nodes if n.get("content-desc")==caption)
         a,b,c,d=map(int,re.findall(r"\d+",button.get("bounds")))
         assert c-a>=126 and d-b>=126, "action target is smaller than 48dp"

@@ -1,199 +1,210 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:photodrift_dock/main.dart';
 import 'package:photodrift_dock/src/morph_icons.dart';
-import 'package:photodrift_dock/src/prism/navigation_dock.dart';
 import 'package:prism_ui/icons/icons.dart';
-import 'package:prism_ui/surface.dart';
+
+const channel = MethodChannel('photodrift/navigation_dock');
+const codec = StandardMethodCodec();
+Finder face(int slot) => find.byKey(ValueKey('face-$slot'));
+
+Future<void> send(WidgetTester tester, String method, Object arguments) async {
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    channel.name,
+    codec.encodeMethodCall(MethodCall(method, arguments)),
+    (_) {},
+  );
+  await tester.pump();
+}
+
+Future<List<int>> mount(
+  WidgetTester tester, {
+  int enabled = 15,
+  bool dark = false,
+  int? accent,
+}) async {
+  final calls = <int>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method == 'activate') calls.add(call.arguments as int);
+    return true;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  await tester.pumpWidget(
+    PhotoDock(initial: {'enabled': enabled, 'dark': dark, 'accentInk': accent}),
+  );
+  return calls;
+}
 
 void main() {
-  test('light dock uses neutral surfaces for colored accents', () {
-    for (final seed in [
-      const Color(0xff4166e8),
-      const Color(0xff6ad6ba),
-      const Color(0xff8054d3),
-      const Color(0xfff3aec9),
-    ]) {
-      final scheme = dockColorScheme(seed, Brightness.light);
-      expect(scheme.surface, const Color(0xffffffff));
-      expect(SurfaceLevel.page.colorOf(scheme), const Color(0xffefefef));
-      expect(SurfaceLevel.card.colorOf(scheme), const Color(0xffffffff));
-      for (final level in [SurfaceLevel.card, SurfaceLevel.block]) {
-        final color = level.colorOf(scheme);
-        expect(color.r, color.g);
-        expect(color.g, color.b);
-      }
+  testWidgets('primary commands stand out without a persistent caption', (
+    tester,
+  ) async {
+    await mount(tester);
+    expect(find.byType(Text), findsNothing);
+    for (final label in ['上一张', '收藏', '待回收', '下一张']) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+    for (var i = 0; i < 4; i++) {
+      expect(tester.getSize(face(i)), Size.square(i == 1 || i == 2 ? 62 : 48));
     }
   });
-  test(
-    'black and white themes keep dock labels legible at rest and lifted',
-    () {
-      double contrast(Color a, Color b) {
-        final first = a.computeLuminance();
-        final second = b.computeLuminance();
-        return first > second
-            ? (first + .05) / (second + .05)
-            : (second + .05) / (first + .05);
-      }
 
-      for (final seed in [const Color(0xff000000), const Color(0xffffffff)]) {
-        for (final brightness in Brightness.values) {
-          final scheme = dockColorScheme(seed, brightness);
-          final shell = SurfaceLevel.floatingOf(scheme);
-          final lens = shell.next.colorOf(scheme);
-          final lifted = Color.alphaBlend(
-            scheme.onSurface.withValues(alpha: .08),
-            lens,
-          );
-          expect(
-            contrast(scheme.onSurfaceVariant, shell.colorOf(scheme)),
-            greaterThan(7),
-          );
-          expect(contrast(scheme.primary, lens), greaterThan(7));
-          expect(contrast(scheme.primary, lifted), greaterThan(7));
-          if (brightness == Brightness.dark) {
-            final tray = shell.colorOf(scheme);
-            expect(tray.computeLuminance(), greaterThan(.01));
-            expect(
-              lens.computeLuminance(),
-              greaterThan(tray.computeLuminance()),
-            );
-            expect(tray.r, tray.g);
-            expect(tray.g, tray.b);
-            expect(lifted.toARGB32(), lens.toARGB32());
-          }
-          if (brightness == Brightness.dark) {
-            expect(scheme.surface, const Color(0xff000000));
-          } else {
-            expect(shell.colorOf(scheme), const Color(0xffffffff));
-          }
-        }
-      }
+  testWidgets(
+    'a press expands only its command and sends exactly one action on release',
+    (tester) async {
+      final calls = await mount(tester);
+      final finger = await tester.startGesture(tester.getCenter(face(2)));
+      await tester.pumpAndSettle();
+      expect(find.text('待回收'), findsOneWidget);
+      expect(find.byType(Text), findsOneWidget);
+      expect(tester.getSize(face(2)).width, greaterThan(100));
+      expect(calls, isEmpty);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(find.byType(Text), findsNothing);
+      await tester.tap(face(1));
+      await tester.tap(face(3));
+      expect(calls, [2, 1, 3]);
     },
   );
 
   testWidgets(
-    'photo preview moves the upstream lens without activating actions',
+    'dragging across commands, leaving and returning, or cancellation never activates',
     (tester) async {
-      tester.view.padding = FakeViewPadding(
-        bottom: 36 * tester.view.devicePixelRatio,
-      );
-      addTearDown(tester.view.resetPadding);
-      const channel = MethodChannel('photodrift/navigation_dock');
-      const codec = StandardMethodCodec();
-      final messenger = tester.binding.defaultBinaryMessenger;
-      final actions = <int>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'activate') actions.add(call.arguments as int);
-        return true;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-      await tester.pumpWidget(const PhotoDock(initial: {'enabled': 15}));
+      final calls = await mount(tester);
+      final origin = tester.getCenter(face(1));
+      final finger = await tester.startGesture(origin);
       await tester.pumpAndSettle();
-      final lens = find.byWidgetPredicate(
-        (widget) => widget.runtimeType.toString() == '_Lens',
-      );
-      double opacity() => (tester.widget(lens) as dynamic).opacity as double;
-      Iterable<Glyph> visibleGlyphs() => tester
+      await finger.moveTo(tester.getCenter(face(2)));
+      await tester.pumpAndSettle();
+      expect(find.byType(Text), findsNothing);
+      await finger.moveTo(origin);
+      await finger.up();
+      final cancel = await tester.startGesture(origin);
+      await cancel.cancel();
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+    },
+  );
+
+  testWidgets('disabled commands and a second pointer cannot steal a press', (
+    tester,
+  ) async {
+    final calls = await mount(tester, enabled: 14);
+    await tester.tap(face(0));
+    final finger = await tester.startGesture(tester.getCenter(face(1)));
+    await tester.tap(face(2));
+    await tester.pumpAndSettle();
+    expect(find.text('收藏'), findsOneWidget);
+    await send(tester, 'enabled', 12);
+    await tester.pumpAndSettle();
+    await send(tester, 'enabled', 15);
+    await finger.up();
+    expect(find.byType(Text), findsNothing);
+    expect(calls, isEmpty);
+  });
+
+  testWidgets(
+    'continuous photo drag morphs glyphs, reverses and settles without triggering commands',
+    (tester) async {
+      final calls = await mount(tester);
+      Glyph heart() => tester
           .widgetList<GlyphIcon>(find.byType(GlyphIcon))
-          .map((icon) => icon.glyph);
-      expect(opacity(), 0);
-      expect(visibleGlyphs(), contains(favoriteGlyphs.first));
-
-      Future<void> preview(int slot, double progress) async {
-        await messenger.handlePlatformMessage(
-          channel.name,
-          codec.encodeMethodCall(MethodCall('preview', [slot, progress])),
-          (_) {},
-        );
-        await tester.pumpAndSettle();
+          .elementAt(1)
+          .glyph;
+      expect(heart(), favoriteGlyphs.first);
+      for (var i = 1; i <= 12; i++) {
+        await send(tester, 'preview', [1, i / 12]);
+        await tester.pump(const Duration(milliseconds: 16));
       }
-
-      await preview(1, .2);
-      final shallow = opacity();
-      expect(shallow, inExclusiveRange(.1, .45));
-      await preview(1, .75);
-      expect(opacity(), inExclusiveRange(shallow, .99));
-      await preview(1, .2);
-      expect(opacity(), closeTo(shallow, .01));
-      await preview(-1, 0);
-      expect(opacity(), 0);
-      double? previousCenter;
-      var favoriteMorphed = false;
-      for (int slot = 0; slot < 4; slot++) {
-        await preview(slot, 1);
-        final held = tester.getRect(lens);
-        expect(opacity(), greaterThan(.95));
-        if (slot == 1) {
-          favoriteMorphed = visibleGlyphs().any(
-            favoriteGlyphs.skip(1).contains,
-          );
-        }
-        if (previousCenter != null)
-          expect(held.center.dx, greaterThan(previousCenter));
-        previousCenter = held.center.dx;
-      }
-      await preview(-1, 0);
-      expect(favoriteMorphed, isTrue);
-      expect(opacity(), 0);
-      expect(visibleGlyphs(), contains(favoriteGlyphs.first));
-      // Each action fades out on its own slot, before the next action starts.
-      for (final index in [2, 3]) {
-        await preview(index, 1);
-        final held = tester.getRect(lens);
-        await preview(-1, 0);
-        expect(opacity(), 0);
-        expect(tester.getRect(lens).center.dx, closeTo(held.center.dx, 8));
-      }
-      await preview(0, .7);
-      await preview(-1, 0);
-      expect(opacity(), 0);
-      expect(actions, isEmpty);
+      expect(favoriteGlyphs.skip(1), contains(heart()));
+      final w = tester.getSize(face(1)).width;
+      expect(w, greaterThan(62));
+      await send(tester, 'preview', [2, 1]);
+      expect(tester.getSize(face(1)).width, closeTo(w, .01));
+      await tester.pumpAndSettle();
+      expect(find.text('待回收'), findsOneWidget);
+      expect(heart(), favoriteGlyphs.first);
+      await send(tester, 'preview', [-1, 0]);
+      await tester.pumpAndSettle();
+      expect(find.byType(Text), findsNothing);
+      expect(calls, isEmpty);
     },
   );
 
   testWidgets(
-    'the action dock supports consecutive taps without a selected slot',
+    'narrow screen, large text and system inset preserve minimum targets',
     (tester) async {
-      tester.view.padding = FakeViewPadding(
-        bottom: 36 * tester.view.devicePixelRatio,
-      );
-      addTearDown(tester.view.resetPadding);
-      const channel = MethodChannel('photodrift/navigation_dock');
-      final actions = <int>[];
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method != 'activate') return null;
-        actions.add(call.arguments as int);
-        return true;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-      await tester.pumpWidget(const PhotoDock(initial: {'enabled': 15}));
-      await tester.pumpAndSettle();
-      expect(find.byType(NavigationDock), findsOneWidget);
-      expect(
-        tester
-            .widget<NavigationDock>(find.byType(NavigationDock))
-            .selectedIndex,
-        -1,
-      );
-      final bar = tester.getRect(find.byType(FloatingNavigationBar));
-      expect(
-        bar.bottom,
-        tester.view.physicalSize.height / tester.view.devicePixelRatio - 36,
-      );
-      final next = bar.center.translate(bar.width * .36, 0);
-      final previous = bar.center.translate(-bar.width * .36, 0);
-      await tester.tapAt(next);
-      await tester.pumpAndSettle();
-      await tester.tapAt(previous);
-      await tester.pumpAndSettle();
-      await tester.tapAt(previous);
-      await tester.pumpAndSettle();
-      expect(actions, [3, 0, 0]);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 170);
+      tester.view.padding = const FakeViewPadding(bottom: 36);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await mount(tester, dark: true);
+      expect(tester.getBottomLeft(face(1)).dy, 134);
+      for (var i = 0; i < 4; i++) {
+        await send(tester, 'preview', [i, 1]);
+        await tester.pumpAndSettle();
+        expect(find.byType(Text), findsOneWidget);
+        for (final label in ['上一张', '收藏', '待回收', '下一张']) {
+          final target = tester.getSize(find.bySemanticsLabel(label));
+          expect(target.shortestSide, greaterThanOrEqualTo(48));
+        }
+      }
     },
   );
+
+  testWidgets(
+    'reduced motion reveals the command immediately without a spring or morph',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final calls = await mount(tester);
+      final finger = await tester.startGesture(tester.getCenter(face(1)));
+      await tester.pump();
+      expect(find.text('收藏'), findsOneWidget);
+      expect(
+        tester.widgetList<GlyphIcon>(find.byType(GlyphIcon)).elementAt(1).glyph,
+        favoriteGlyphs.first,
+      );
+      expect(tester.binding.transientCallbackCount, 0);
+      await finger.up();
+      await tester.pump();
+      expect(find.byType(Text), findsNothing);
+      expect(calls, [1]);
+    },
+  );
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'monochrome theme keeps readable icons at rest and pressed, dark=$dark',
+      (tester) async {
+        await mount(tester, dark: dark, accent: dark ? 0xffeeeeee : 0xff202020);
+        for (final level in [0.0, 1.0]) {
+          await send(tester, 'preview', [1, level]);
+          await tester.pumpAndSettle();
+          final box = tester.widget<DecoratedBox>(
+            find
+                .ancestor(of: face(1), matching: find.byType(DecoratedBox))
+                .first,
+          );
+          final bg = (box.decoration as BoxDecoration).color!
+              .computeLuminance();
+          final fg = tester
+              .widgetList<GlyphIcon>(find.byType(GlyphIcon))
+              .elementAt(1)
+              .color!
+              .computeLuminance();
+          final ratio = (fg + .05) / (bg + .05);
+          expect(ratio > 1 ? ratio : 1 / ratio, greaterThan(4.5));
+        }
+      },
+    );
+  }
 }

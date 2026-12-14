@@ -23,6 +23,8 @@ final class PhotoPalette extends View {
     private final Activity host;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int[] colors;
+    private ValueAnimator arrival;
+    private float elapsed = 1;
 
     PhotoPalette(android.content.Context context) {
         super(context);
@@ -75,10 +77,31 @@ final class PhotoPalette extends View {
     }
 
     void bind(int[] palette) {
+        stopArrival();
         colors = palette;
         setVisibility(colors == null ? INVISIBLE : VISIBLE);
         invalidate();
     }
+
+    void arrive() {
+        if (colors == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        stopArrival();
+        arrival = ValueAnimator.ofFloat(0, .42f);
+        arrival.setDuration(420);
+        arrival.setInterpolator(new android.view.animation.LinearInterpolator());
+        arrival.addUpdateListener(a -> {
+            elapsed = (float)a.getAnimatedValue();
+            invalidate();
+        });
+        arrival.start();
+    }
+
+    private void stopArrival() {
+        if (arrival != null) { arrival.cancel(); arrival = null; }
+        elapsed = 1;
+    }
+
+    @Override protected void onDetachedFromWindow() { stopArrival(); super.onDetachedFromWindow(); }
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
@@ -92,7 +115,13 @@ final class PhotoPalette extends View {
     @Override protected void onDraw(Canvas canvas) {
         if (colors == null) return;
         float x = getWidth() - dp(10) - (colors.length - 1) * dp(15);
+        int index = 0;
         for (int color : colors) {
+            float t = elapsed - .023f * index++;
+            float p = t >= .32f ? 1 : PlatterMotion.settle(t, .32f, 510, .63f);
+            int save = canvas.save();
+            canvas.translate(dp(10)*(1-p), dp(6)*(1-p));
+            canvas.scale(p, p, x, getHeight()/2f);
             paint.setColor(host.getColor(R.color.canvas));
             canvas.drawCircle(x, getHeight() / 2f, dp(11), paint);
             paint.setColor(color);
@@ -103,6 +132,7 @@ final class PhotoPalette extends View {
             paint.setStrokeWidth(1);
             canvas.drawCircle(x, getHeight() / 2f, dp(9), paint);
             paint.setStyle(Paint.Style.FILL);
+            canvas.restoreToCount(save);
             x += dp(15);
         }
     }

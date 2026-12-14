@@ -63,7 +63,7 @@ def main():
     qa.check(again[ids[recycled]][1]==0,'queued photo stays outside the album review')
     qa.launch()
     qa.check(current() is not None and current().startswith('memory-album-a-'),'album scope survives restart')
-    qa.tap_text('收藏夹');qa.tap_text('总览')
+    qa.open_collection('收藏夹');qa.tap_text('总览')
     qa.check(any(n.get('content-desc')==favorite for n in qa.ui().iter('node')),'global favorite overview remains available inside album scope')
     qa.tap_text(favorite);qa.tap_text('返回整理')
     choose('全部相册')

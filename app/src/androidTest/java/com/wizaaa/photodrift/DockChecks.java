@@ -12,12 +12,11 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 
-/** Pixel and layout regressions for continuous photo space and the shared action surface. */
+/** Pixel and layout regressions for continuous photo space and independent action buttons. */
 final class DockChecks {
     static void run(Instrumentation test){
         Activity activity=null;Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;int checks=0;
@@ -63,31 +62,20 @@ final class DockChecks {
                 if(Math.abs(dock.getChildAt(i).getWidth()-firstWidth)>1)throw new AssertionError("review actions are not evenly spaced");
             }
             checks++;
-            test.runOnMainSync(()->dock.feedback("down",1));SystemClock.sleep(300);
-            Field center=ActionDock.class.getDeclaredField("center");center.setAccessible(true);
-            float[] position=new float[3];
-            test.runOnMainSync(()->{
-                position[0]=readFloat(center,dock);
-                dock.feedback("up",1);
-                position[1]=readFloat(center,dock);
-            });
-            SystemClock.sleep(90);
-            test.runOnMainSync(()->position[2]=readFloat(center,dock));
-            if(position[1]!=position[0]||position[2]<=position[1])
-                throw new AssertionError("lens did not travel with a spring");
+            if (!dock.review || ((View)field("nativeDockSurface").get(target)).getAlpha() != 0)
+                throw new AssertionError("review buttons share a navigation surface");
             checks++;
-            test.runOnMainSync(()->dock.feedback("right",0));SystemClock.sleep(650);
             Bitmap idle=capture(test,dock);PhotoActionButton recycle=null,favorite=null;
             for(int i=0;i<dock.getChildCount();i++){PhotoActionButton item=(PhotoActionButton)dock.getChildAt(i);if(item.direction.equals("right"))recycle=item;if(item.direction.equals("left"))favorite=item;}
             if(recycle==null||favorite==null)throw new AssertionError("decision actions missing");
-            int cx=recycle.getLeft()+recycle.getWidth()/2,cy=recycle.getTop()+recycle.getHeight()/2,edge=dp(target,24);
-            int liftedX=cx+dp(target,16);
+            int cx=recycle.getLeft()+recycle.getWidth()/2,cy=recycle.getTop()+recycle.getHeight()/2,edge=dp(target,19);
             test.runOnMainSync(()->dock.feedback("right",.2f));SystemClock.sleep(350);
             Bitmap low=capture(test,dock);
             test.runOnMainSync(()->dock.feedback("right",1));SystemClock.sleep(500);Bitmap active=capture(test,dock);
             if(distance(idle.getPixel(cx+edge,cy),active.getPixel(cx+edge,cy))<40)throw new AssertionError("selected slot did not gain its semantic surface");checks++;
-            if(Color.alpha(low.getPixel(liftedX,1))>8||Color.alpha(active.getPixel(liftedX,1))<180)
-                throw new AssertionError("lens did not physically grow as it lifted");
+            int partial = distance(idle.getPixel(cx+edge,cy), low.getPixel(cx+edge,cy));
+            if(partial < 8 || partial >= distance(idle.getPixel(cx+edge,cy),active.getPixel(cx+edge,cy)))
+                throw new AssertionError("feedback did not follow drag progress");
             low.recycle();checks++;
             int fx=favorite.getLeft()+favorite.getWidth()/2,fy=favorite.getTop()+favorite.getHeight()/2;
             if(distance(idle.getPixel(fx+edge,fy),active.getPixel(fx+edge,fy))>18)throw new AssertionError("selection changed an unrelated slot");checks++;
@@ -105,9 +93,6 @@ final class DockChecks {
         test.finish(code,result);
     }
     private static Field field(String name)throws Exception{Field field=MainActivity.class.getDeclaredField(name);field.setAccessible(true);return field;}
-    private static float readFloat(Field field,Object instance){
-        try{return field.getFloat(instance);}catch(IllegalAccessException error){throw new AssertionError(error);}
-    }
     private static int dp(Activity activity,float value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
     private static int distance(int a,int b){return Math.abs(Color.red(a)-Color.red(b))+Math.abs(Color.green(a)-Color.green(b))+Math.abs(Color.blue(a)-Color.blue(b));}
     private static Bitmap capture(Instrumentation test,View view){Bitmap[] image={null};test.runOnMainSync(()->{image[0]=Bitmap.createBitmap(view.getWidth(),view.getHeight(),Bitmap.Config.ARGB_8888);view.draw(new Canvas(image[0]));});return image[0];}

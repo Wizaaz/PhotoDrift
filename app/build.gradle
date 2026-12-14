@@ -24,12 +24,27 @@ android {
         release {
             signingConfig signingConfigs.debug
         }
+        preview {
+            initWith release
+            applicationIdSuffix '.preview'
+            matchingFallbacks = ['release']
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('preview')) { variant ->
+        variant.outputs.each { output ->
+            output.versionCode.set(35)
+            output.versionName.set('0.9.9-preview.1')
+        }
     }
 }
 
 dependencies {
     debugImplementation 'com.wizaaa.photodrift_dock:flutter_debug:1.0'
     releaseImplementation 'com.wizaaa.photodrift_dock:flutter_release:1.0'
+    previewImplementation 'com.wizaaa.photodrift_dock:flutter_release:1.0'
     implementation 'androidx.dynamicanimation:dynamicanimation:1.1.0'
     testImplementation 'junit:junit:4.13.2'
 }

@@ -27,25 +27,36 @@ public final class PhotoViewerActivity extends Activity {
     private ZoomPhotoView photo;
     private Uri uri;
     private Bundle restoredZoom;
+    private ViewerTransition transition;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        PageMotion.configure(this,true);
         uri = getIntent().getData();
         if (uri == null) { finish(); return; }
         restoredZoom = state == null ? null : state.getBundle("transform");
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        ViewerPreview preview = state == null ? ViewerPreview.take(uri) : null;
+        Bitmap immediate = preview == null ? null : preview.image();
+        if (immediate == null) {
+            root.setBackgroundColor(Color.BLACK);
+            PageMotion.configure(this, true);
+        } else {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0);
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
+        }
         photo = new ZoomPhotoView(this);
         photo.setId(R.id.photo_zoom);
         photo.setContentDescription(getIntent().getStringExtra("photo_name"));
-        Bitmap immediate=ViewerPreview.take(uri);if(immediate!=null)photo.setBitmap(immediate);
+        if (immediate != null) photo.setBitmap(immediate);
         root.addView(photo, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         ImageButton back = button(R.drawable.ic_back, "返回");
         back.setId(R.id.viewer_back);
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> {
+            if (transition == null) finish();
+            else transition.onBackInvoked();
+        });
         toolbar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         toolbar.addView(new android.view.View(this), new LinearLayout.LayoutParams(0, 1, 1));
         ImageButton open = button(R.drawable.ic_open, "在相册中打开");
@@ -60,6 +71,10 @@ public final class PhotoViewerActivity extends Activity {
             toolbar.setLayoutParams(toolbarLp);
             return insets;
         });
+        if (immediate != null) {
+            transition = new ViewerTransition(this, photo, toolbar, preview);
+            photo.setTransition(transition);
+        }
         setContentView(root);
         WindowAppearance.edgeToEdge(getWindow(),true);
         loader.execute(()->loadPhoto(immediate!=null));
@@ -131,5 +146,9 @@ public final class PhotoViewerActivity extends Activity {
         super.onSaveInstanceState(state);
     }
 
-    @Override protected void onDestroy() { loader.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if (transition != null) transition.destroy();
+        loader.shutdownNow();
+        super.onDestroy();
+    }
 }

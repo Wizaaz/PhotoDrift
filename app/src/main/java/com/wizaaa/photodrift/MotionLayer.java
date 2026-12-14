@@ -123,7 +123,7 @@ final class MotionLayer extends View {
             canvas.restoreToCount(save);
         }
         int save = canvas.save();
-        ContinuousCorner.set(corners, frame, ContinuousCorner.PHOTO_RADIUS_DP*density);
+        ContinuousCorner.set(corners, frame, ContinuousCorner.photoRadius(frame.width(), frame.height(), density));
         canvas.clipPath(corners);
         if (blend < 1) cover(canvas,outgoing,1);
         if (blend > 0) cover(canvas,incoming,blend);

@@ -46,7 +46,7 @@ final class MotionChecks {
                     if("motion_tools_hidden".equals(variant)){
                         ((View)field("actions").get(target)).setVisibility(View.INVISIBLE);
                         ((View)field("counter").get(target)).setVisibility(View.INVISIBLE);
-                        ((View)((View)field("favoritesButton").get(target)).getParent()).setVisibility(View.INVISIBLE);
+                        ((View)((View)field("menuButton").get(target)).getParent()).setVisibility(View.INVISIBLE);
                         ((View)field("metadata").get(target)).setVisibility(View.INVISIBLE);
                     }
                     if("motion_single".equals(variant)){

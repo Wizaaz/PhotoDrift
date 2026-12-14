@@ -17,7 +17,6 @@ final class FloatingSurface extends Drawable {
     private final RectF body=new RectF();
     private final float density,radius;
     private final int surface,edge;
-    private float leftInset,compression;
     FloatingSurface(Context context,float radiusDp){this(context,radiusDp,true);}
     FloatingSurface(Context context,float radiusDp,boolean accented){
         this(context,radiusDp,accented?AppAppearance.surface(context):context.getColor(R.color.control_surface),accented?AppAppearance.edge(context):0);
@@ -30,12 +29,13 @@ final class FloatingSurface extends Drawable {
     @Override protected void onBoundsChange(Rect bounds){
         updateBody();
     }
-    void setLeftInset(float value){leftInset=value;updateBody();invalidateSelf();}
-    void setCompression(float value){compression=value;updateBody();invalidateSelf();}
-    float leftInset(){return leftInset;}
-    private void updateBody(){Rect bounds=getBounds();float inset=density*(.5f+Math.max(0,compression)*1.2f);body.set(bounds.left+leftInset+density*.5f,bounds.top+inset,bounds.right-density*.5f,bounds.bottom-inset);}
+    private void updateBody() {
+        Rect bounds = getBounds();
+        float inset = density * .5f;
+        body.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset);
+        ContinuousCorner.set(path, body, radius);
+    }
     @Override public void draw(Canvas canvas){
-        ContinuousCorner.set(path,body,radius);
         paint.setStyle(Paint.Style.FILL);paint.setColor(surface);canvas.drawPath(path,paint);
         if(android.graphics.Color.alpha(edge)>0){paint.setColor(edge);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(density*.7f);canvas.drawPath(path,paint);}
     }

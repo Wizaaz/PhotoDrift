@@ -1,5 +1,5 @@
 name: photodrift_dock
-description: FlClash's Flutter navigation dock embedded in PhotoDrift.
+description: PhotoDrift's gesture-responsive photo controls.
 publish_to: none
 version: 1.0.0+1
 environment:

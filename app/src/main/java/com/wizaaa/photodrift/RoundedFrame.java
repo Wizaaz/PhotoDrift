@@ -12,12 +12,15 @@ import android.widget.FrameLayout;
 class RoundedFrame extends FrameLayout {
     private final Path clip = new Path();
     private final float radius;
+    private final float density;
 
     RoundedFrame(Context context) { this(context, ContinuousCorner.XL); }
 
     RoundedFrame(Context context, float radiusDp) {
         super(context);
-        radius = radiusDp * getResources().getDisplayMetrics().density;
+        density = getResources().getDisplayMetrics().density;
+        radius = radiusDp;
+        setWillNotDraw(false);
         setClipToOutline(true);
         setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {
@@ -28,7 +31,9 @@ class RoundedFrame extends FrameLayout {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        ContinuousCorner.set(clip,new android.graphics.RectF(0,0,w,h),radius);
+        float r = radius == ContinuousCorner.PHOTO_RADIUS_DP
+                ? ContinuousCorner.photoRadius(w, h, density) : radius*density;
+        ContinuousCorner.set(clip, new android.graphics.RectF(0,0,w,h), r);
         invalidateOutline();
     }
 

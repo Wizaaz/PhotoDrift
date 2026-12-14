@@ -2,7 +2,6 @@ package com.wizaaa.photodrift;
 
 import android.content.Context;
 import android.content.res.Configuration;
-import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.WindowInsets;
 
@@ -17,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntPredicate;
 
-/** Embeds prism_ui's NavigationDock; the native host owns the photo commands. */
+/** Embeds the photo action buttons; the native host owns the photo commands. */
 final class FlutterDockHost extends FlutterView {
     private final FlutterEngine engine;
     private final MethodChannel channel;
@@ -46,7 +45,7 @@ final class FlutterDockHost extends FlutterView {
                     boolean dark = (context.getResources().getConfiguration().uiMode
                             & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
                     result.success(Map.of("enabled", enabled,
-                            "dark", dark, "accent", Integer.toUnsignedLong(AppAppearance.surface(context))));
+                            "dark", dark, "accentInk", Integer.toUnsignedLong(AppAppearance.accent(context))));
                 }
                 case "activate" -> {
                     if (!(call.arguments instanceof Integer index) || index < 0 || index >= 4
@@ -95,7 +94,7 @@ final class FlutterDockHost extends FlutterView {
         previewIndex = index;
         previewProgress = progress;
         // MotionEvents can arrive faster than display frames on high-refresh phones.
-        // Send the newest pose once per frame instead of queuing stale Flutter lens positions.
+        // Send the newest pose once per frame instead of queuing stale button positions.
         if (!previewScheduled) {
             previewScheduled = true;
             postOnAnimation(sendPreview);
@@ -106,19 +105,17 @@ final class FlutterDockHost extends FlutterView {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             if (!isEnabled() || getAlpha() == 0) return false;
             float density = getResources().getDisplayMetrics().density;
-            float barWidth = Math.min(360 * density, getWidth() - 42 * density);
+            float barWidth = Math.min(ActionDock.REVIEW_WIDTH_DP * density,
+                    getWidth() - 2 * ActionDock.EDGE_MARGIN_DP * density);
             float center = getWidth() / 2f;
             WindowInsets insets = getRootWindowInsets();
             int navigationInset = insets == null ? 0
                     : insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
-            float labelSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11,
-                    getResources().getDisplayMetrics());
-            float dockHeight = (ActionDock.HEIGHT_DP - 11) * density + labelSize;
-            float dockTop = getHeight() - Math.max(21 * density, navigationInset) - dockHeight;
-            // The Flutter texture extends above the visible dock to make room for its shadow.
-            if (Math.abs(event.getX() - center) > barWidth / 2 + 8 * density
-                    || event.getY() < dockTop - 8 * density
-                    || event.getY() >= getHeight() - Math.max(13 * density, navigationInset)) return false;
+            float bottom = getHeight() - Math.max(ActionDock.EDGE_MARGIN_DP * density, navigationInset);
+            // Let touches in the texture's transparent margins reach the photo.
+            if (Math.abs(event.getX() - center) > barWidth / 2
+                    || event.getY() < bottom - ActionDock.HEIGHT_DP * density
+                    || event.getY() >= bottom) return false;
         }
         return super.dispatchTouchEvent(event);
     }

@@ -26,7 +26,7 @@ def main():
         qa.adb('shell','cmd','uimode','night','no')
         qa.adb('shell','wm','size','984x2184');launch_photo()
         qa.screenshot('09-small-phone-light')
-        for caption in ('上一张','收藏','回收','下一张','更多'):
+        for caption in ('上一张','收藏','待回收','下一张','更多'):
             left,top,right,bottom=bounds(node(caption))
             qa.check(right-left>=126 and bottom-top>=126 and left>=0 and right<=984,caption+' keeps a full 48dp target at 375dp width')
         qa.tap_text('更多');qa.screenshot('09-small-phone-menu')
@@ -46,7 +46,7 @@ def main():
         qa.screenshot('09-landscape')
         photo=qa.photo_bounds();date=next(n for n in qa.ui().iter('node') if n.get('resource-id','').endswith('/photo_date'))
         qa.check(photo[2]<bounds(date)[0],'landscape photo and metadata occupy separate columns')
-        for caption in ('收藏','回收','下一张'):
+        for caption in ('收藏','待回收','下一张'):
             qa.check(photo[2]<bounds(node(caption))[0],caption+' does not cover the resting landscape photo')
         qa.adb('shell','settings','put','system','user_rotation','0');qa.adb('shell','cmd','uimode','night','yes');launch_photo();qa.screenshot('09-dark')
         qa.tap_text('更多');qa.screenshot('09-dark-menu');qa.adb('shell','input','keyevent','4')

@@ -4,6 +4,15 @@ package com.wizaaa.photodrift;
 final class PhotoMotion {
     private PhotoMotion() { }
 
+    // A panorama should uncover its successor as its short edge moves away.
+    // Both axes contribute, without switching curves at the diagonal.
+    static float reveal(float dx, float dy, float width, float height, float minTravel) {
+        float x = dx / Math.max(minTravel, width * .88f);
+        float y = dy / Math.max(minTravel, height * .82f);
+        float p = Math.min(1, (float)Math.hypot(x, y));
+        return p * (1.45f - .45f*p);
+    }
+
     static long duration(float distance, float forwardVelocity, float viewport) {
         float speed = Math.max(viewport * 4, forwardVelocity);
         float milliseconds = Math.max(120, Math.min(280, 1000 * distance / Math.max(1, speed)));

@@ -93,10 +93,10 @@ final class StageChecks {
             drag((stage.left+tallBounds.left)/2f,stage.centerY(),dp(180),0);ready(last);
             require(SwipeDecision.queued(tallPhoto.status),"right swipe from blank space queues the photo and advances");
             test.runOnMainSync(()->{try{field("favoritesMode").setBoolean(activity,true);((List<Photo>)get("photos")).get(0).status=2;render();}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(400);
-            View overview=(View)get("overviewButton"),favorite=(View)get("favoritesButton");ViewGroup tools=(ViewGroup)overview.getParent();
-            require(tools==favorite.getParent()&&tools.getBackground() instanceof FloatingSurface,"overview shares the same capsule and parent as other tools");
+            View overview=(View)get("overviewButton"),back=(View)get("backButton");ViewGroup tools=(ViewGroup)overview.getParent();
+            require(tools==back.getParent()&&tools.getBackground() instanceof FloatingSurface,"overview shares the same capsule and parent as other tools");
             Rect group=bounds(tools);
-            for(int i=0;i<tools.getChildCount();i++){View child=tools.getChildAt(i);if(child.getVisibility()==View.VISIBLE)require(group.contains(bounds(child))&&child.getWidth()>=dp(48),"all four tools stay inside the capsule with full touch targets");}
+            for(int i=0;i<tools.getChildCount();i++){View child=tools.getChildAt(i);if(child.getVisibility()==View.VISIBLE)require(group.contains(bounds(child))&&child.getWidth()>=dp(48),"both leading tools stay inside the capsule with full touch targets");}
             Instrumentation.ActivityMonitor overviewMonitor=test.addMonitor(OverviewActivity.class.getName(),null,false);
             Rect button=bounds(overview);tap(button.centerX(),button.centerY());Activity opened=test.waitForMonitorWithTimeout(overviewMonitor,5000);
             require(opened!=null,"overview button keeps its click behavior instead of starting a stage gesture");test.removeMonitor(overviewMonitor);test.runOnMainSync(opened::finish);

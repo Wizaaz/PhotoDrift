@@ -69,6 +69,11 @@ def tap_text(text, prefix=False):
     time.sleep(.6)
 
 
+def open_collection(label):
+    tap_text("更多")
+    tap_text(label + " ", prefix=True)
+
+
 def photo_bounds():
     node = next(n for n in ui().iter("node") if n.get("class") == "android.widget.ImageView" and n.get("content-desc", "").startswith("memory-"))
     return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
@@ -176,10 +181,11 @@ def main():
     check(count(2) == 1, "up/down browsing preserves an existing favorite")
     swipe("right")
     check(queued() == 1 and count(3) == 0, "right swipe queues without deleting")
+    tap_text("更多")
     check(any(n.get("package") == APP and n.get("content-desc", "").startswith("待回收 1") for n in ui().iter("node")), "right swipe stays in app without an OS permission dialog")
     launch()
     check(queued() == 1, "pending trash survives force-stop and relaunch")
-    tap_text("待回收 ", prefix=True)
+    open_collection("待回收")
     screenshot("02-pending-trash")
     tap_text("撤回这张")
     check(queued() == 0, "explicit undo in pending trash restores the photo")
@@ -187,7 +193,7 @@ def main():
     swipe("right")
     swipe("right")
     check(queued() == 2, "continuous right swipes queue distinct photos")
-    tap_text("待回收 ", prefix=True)
+    open_collection("待回收")
     tap_text("全部回收")
     screenshot("03-single-batch-confirmation")
     batch_dialog = ui()
@@ -202,7 +208,7 @@ def main():
     check(not any(n.get("text") == "免确认回收" for n in ui().iter("node")),
           "there is no bypass for the batch confirmation")
     adb("shell", "input", "keyevent", "4")
-    tap_text("待回收 ", prefix=True)
+    open_collection("待回收")
     tap_text("全部回收")
     tap_text("Allow")
     wait_for(lambda: queued() == 0 and count(3) == 2, "confirmed batch did not finish")

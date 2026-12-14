@@ -16,6 +16,11 @@ final class ContinuousCorner {
 
     private ContinuousCorner() {}
 
+    // On very narrow crops, preserve straight edges instead of turning the photo into a pill.
+    static float photoRadius(float width, float height, float density) {
+        return Math.min(PHOTO_RADIUS_DP*density, Math.min(width, height)*.23f);
+    }
+
     static void set(Path path, RectF rect, float requestedRadius) {
         path.rewind();
         if (rect.isEmpty()) return;

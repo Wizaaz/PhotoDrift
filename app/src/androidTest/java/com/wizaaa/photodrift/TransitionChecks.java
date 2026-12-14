@@ -32,36 +32,24 @@ final class TransitionChecks {
             await(()->!flag("busy")&&((List<?>)get("photos")).size()>=3,"library loaded");
             test.runOnMainSync(()->{try{field("favoritesMode").setBoolean(activity,false);field("trashMode").setBoolean(activity,false);field("current").setInt(activity,0);call("render");}catch(Exception e){throw new RuntimeException(e);}});
             await(()->flag("photoAvailable"),"photo displayed");SystemClock.sleep(500);
-            ToolCapsule tools=(ToolCapsule)((View)get("overviewButton")).getParent();View last=tools.getChildAt(3);int[] original=new int[2];test.runOnMainSync(()->last.getLocationOnScreen(original));
-            int[] layouts={0};ViewTreeObserver.OnGlobalLayoutListener observer=()->layouts[0]++;
-            test.runOnMainSync(()->activity.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(observer));
-            test.runOnMainSync(()->tools.setMode(1));SystemClock.sleep(65);float[] edge={0,0};
-            test.runOnMainSync(()->{edge[0]=tools.visualLeft();tools.setMode(0);edge[1]=tools.visualLeft();});
-            require(Math.abs(edge[0]-edge[1])<1,"capsule reversal starts at its current visual edge");SystemClock.sleep(600);
-            test.runOnMainSync(()->activity.getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(observer));
-            require(layouts[0]==0,"capsule springs cause no layout traversal");
-            int[] settled=new int[2];test.runOnMainSync(()->last.getLocationOnScreen(settled));require(original[0]==settled[0]&&original[1]==settled[1],"rightmost action remains anchored");
-            for(int i=0;i<tools.getChildCount();i++)require(tools.getChildAt(i).getWidth()>=dp(44)&&tools.getChildAt(i).getHeight()>=dp(44),"permanent slot retains the 44dp bar target");
-            test.runOnMainSync(()->sendCapsuleTouch(tools,MotionEvent.ACTION_DOWN,12));
-            SystemClock.sleep(100);
-            require(Math.abs(number(tools,"pressAmount"))<.01f,"empty capsule slot cannot lift the shell");
-            test.runOnMainSync(()->sendCapsuleTouch(tools,MotionEvent.ACTION_DOWN,69));
-            await(()->number(tools,"pressAmount")>.6f,"pressing an action lifts the shared shell");
-            checks++;
-            test.runOnMainSync(()->sendCapsuleTouch(tools,MotionEvent.ACTION_CANCEL,69));
-            await(()->Math.abs(number(tools,"pressAmount"))<.02f,"cancelled press settles the shell");
-            checks++;
-            HeaderIconButton icon=(HeaderIconButton)tools.getChildAt(1);
+            View last = (View)get("menuButton");
+            int[] original = new int[2];
+            test.runOnMainSync(() -> last.getLocationOnScreen(original));
+            require(last.getWidth() >= dp(48) && last.getHeight() >= dp(48), "menu retains a full touch target");
+            require(((View)get("libraryTools")).getVisibility() == View.GONE, "review only shows the album and menu controls");
+            int[] layouts = {0};
+            ViewTreeObserver.OnGlobalLayoutListener observer = () -> layouts[0]++;
             test.runOnMainSync(() -> {
-                AnimatedStateListDrawable states = (AnimatedStateListDrawable) icon.getDrawable();
-                icon.setActivated(true);
-                Drawable morph = states.getCurrent();
-                require(morph instanceof AnimatedVectorDrawable, "header changes its outline with a vector animation");
-                icon.setActivated(false);
-                require(states.getCurrent() == morph, "reversing the header icon keeps the same running vector");
+                activity.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(observer);
+                last.setPressed(true);
             });
-            test.runOnMainSync(()->icon.setPressed(true));SystemClock.sleep(100);
-            require(icon.getScaleX()==1&&icon.getScaleY()==1&&number(icon,"glyphScale")<.98f,"only the glyph compresses, not the touch area");test.runOnMainSync(()->icon.setPressed(false));SystemClock.sleep(350);
+            SystemClock.sleep(100);
+            require(last.getScaleX()==1 && last.getScaleY()==1 && number(last,"glyphScale")<.98f,
+                    "only the glyph compresses, not the touch area");
+            test.runOnMainSync(() -> last.setPressed(false));
+            SystemClock.sleep(350);
+            test.runOnMainSync(() -> activity.getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(observer));
+            require(layouts[0] == 0, "menu spring causes no layout traversal");
             @SuppressWarnings("unchecked") List<Photo> photos=(List<Photo>)get("photos");Photo favorite=photos.get(1),trash=photos.get(2);
             test.runOnMainSync(()->{try{for(Photo p:photos){p.status=1;p.pending=false;}favorite.status=2;trash.status=4;call("invalidatePhotoSummary");call("render");}catch(Exception e){throw new RuntimeException(e);}});await(()->flag("photoAvailable"),"review image ready");
             ExecutorService images=(ExecutorService)get("images");CountDownLatch blocked=new CountDownLatch(2);
@@ -81,6 +69,18 @@ final class TransitionChecks {
             require(flag("trashMode")&&((Photo)invoke("currentPhoto")).id==trash.id,"stale favorite decode cannot replace the final trash photo");
             test.runOnMainSync(()->{try{call("toggleTrash");}catch(Exception e){throw new RuntimeException(e);}});await(()->!flag("pageChanging")&&flag("photoAvailable"),"returned to review");
             test.runOnMainSync(()->{try{call("toggleFavorites");}catch(Exception e){throw new RuntimeException(e);}});await(()->!flag("pageChanging")&&flag("photoAvailable"),"cached favorite mode ready");
+            HeaderIconButton icon = (HeaderIconButton)get("backButton");
+            test.runOnMainSync(() -> {
+                int[] settled = new int[2];
+                last.getLocationOnScreen(settled);
+                require(original[0]==settled[0] && original[1]==settled[1], "menu remains anchored across modes");
+                AnimatedStateListDrawable states = (AnimatedStateListDrawable)icon.getDrawable();
+                icon.setActivated(false);
+                Drawable morph = states.getCurrent();
+                require(morph instanceof AnimatedVectorDrawable, "collection back button morphs");
+                icon.setActivated(true);
+                require(states.getCurrent()==morph, "reversing the icon keeps the same vector");
+            });
             require(favoriteRow==get("actions"),"switching back reuses the same footer and button instances");
             test.runOnMainSync(()->{try{call("toggleFavorites");}catch(Exception e){throw new RuntimeException(e);}});await(()->!flag("pageChanging")&&flag("photoAvailable"),"review restored before detail");
             test.runOnMainSync(() -> {
@@ -103,7 +103,17 @@ final class TransitionChecks {
                     ((View)get("flutterDock")).isEnabled(), "photo and dock reclaim input after reversal");
             int generation=(int)get("imageGeneration");Object bitmap=get("displayedImage");
             Instrumentation.ActivityMonitor viewer=test.addMonitor(PhotoViewerActivity.class.getName(),null,false);
-            test.runOnMainSync(()->{try{call("openDetails");}catch(Exception e){throw new RuntimeException(e);}});Activity opened=test.waitForMonitorWithTimeout(viewer,5000);require(opened!=null,"detail opens from a ready review image");test.removeMonitor(viewer);test.runOnMainSync(opened::finish);SystemClock.sleep(450);
+            test.runOnMainSync(()->{try{call("openDetails");}catch(Exception e){throw new RuntimeException(e);}});Activity opened=test.waitForMonitorWithTimeout(viewer,5000);require(opened!=null,"detail opens from a ready review image");test.removeMonitor(viewer);
+            View sourceCard = (View)get("canvas");
+            await(() -> sourceCard.getTransitionAlpha() == 0, "viewer owns the photo during presentation");
+            SystemClock.sleep(450);
+            ZoomPhotoView zoom = opened.findViewById(R.id.photo_zoom);
+            pullDetail(zoom, dp(32), MotionEvent.ACTION_CANCEL);
+            SystemClock.sleep(450);
+            require(!opened.isFinishing() && sourceCard.getTransitionAlpha() == 0, "cancelled pull stays in details");
+            pullDetail(zoom, dp(200), MotionEvent.ACTION_UP);
+            await(() -> opened.isFinishing() && sourceCard.getTransitionAlpha() == 1 && activity.hasWindowFocus(),
+                    "pull restores the original card and returns to review");
             require(bitmap==get("displayedImage")&&generation==(int)get("imageGeneration"),"returning from details preserves the clear image and generation");
             checkMenu(last);
             Dialog[] dialog={null};View[] host={null};test.runOnMainSync(()->{dialog[0]=PhotoSheet.create(activity);TextView first=new TextView(activity);first.setText("Menu");PhotoSheet.show(activity,dialog[0],first,dp(240));host[0]=(View)first.getParent();
@@ -122,11 +132,24 @@ final class TransitionChecks {
             await(() -> ((View)get("actionBar")).getAlpha()==1 && ((View)get("flutterDock")).getAlpha()==1,
                     "dismissing sheet restores the review dock");
             checks++;
-            result.putString("stream",checks+" transition checks passed; anchored capsule; zero spring layouts; reversible glyph; cold decode cancellation; detail cache; one sheet window\n");code=Activity.RESULT_OK;
+            result.putString("stream",checks+" transition checks passed; anchored menu; zero spring layouts; reversible glyph; cold decode cancellation; detail cache; one sheet window\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally{release.countDown();if(activity!=null)test.runOnMainSync(activity::finish);}
         test.finish(code,result);
     }
+    private void pullDetail(View photo, float distance, int end) {
+        long down = SystemClock.uptimeMillis();
+        for (int i = 0; i <= 10; i++) {
+            int action = i == 0 ? MotionEvent.ACTION_DOWN : i == 10 ? end : MotionEvent.ACTION_MOVE;
+            float y = photo.getHeight() * .32f + distance*i/10;
+            test.runOnMainSync(() -> {
+                MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, photo.getWidth()/2f, y, 0);
+                try { photo.dispatchTouchEvent(event); } finally { event.recycle(); }
+            });
+            SystemClock.sleep(16);
+        }
+    }
+
     private void checkMenu(View anchor) throws Exception {
         Dialog[] popup = {null};
         test.runOnMainSync(() -> {
@@ -157,6 +180,30 @@ final class TransitionChecks {
             } catch(Exception error) { throw new RuntimeException(error); }
         });
         await(() -> !popup[0].isShowing(), "interrupted popup closes");
+        for (int id : new int[]{R.id.menu_favorites, R.id.menu_trash}) {
+            test.runOnMainSync(() -> { anchor.performClick(); popup[0] = PhotoSheet.create(activity); });
+            await(() -> popup[0].findViewById(id).isLaidOut(), "collection tile laid out");
+            SystemClock.sleep(500);
+            test.runOnMainSync(() -> {
+                View tile = popup[0].findViewById(id);
+                require(tile.getContentDescription().toString().contains("1 张"), "menu shows the collection count");
+                try {
+                    ViewGroup host = (ViewGroup)((ViewGroup)popup[0].findViewById(android.R.id.content)).getChildAt(0);
+                    android.graphics.RectF origin = (android.graphics.RectF)member(host, "source");
+                    android.graphics.RectF body = (android.graphics.RectF)member(host, "body");
+                    if (host.getHeight()-origin.bottom > dp(250)) {
+                        require(body.top >= origin.bottom+dp(7), "open menu clears the trigger");
+                        require(Math.abs(body.right-origin.right) < 2, "menu shares right edge with trigger");
+                    }
+                } catch (Exception error) { throw new RuntimeException(error); }
+                tile.performClick();
+            });
+            await(() -> !popup[0].isShowing() && !flag("pageChanging"), "collection opens");
+            require(flag(id == R.id.menu_favorites ? "favoritesMode" : "trashMode"), "tile selects its collection");
+            View back = (View)get("backButton");
+            test.runOnMainSync(back::performClick);
+            await(() -> !flag("favoritesMode") && !flag("trashMode") && !flag("pageChanging"), "back returns to review");
+        }
     }
 
     private static Object member(Object target, String name) throws Exception {
@@ -165,12 +212,6 @@ final class TransitionChecks {
         return field.get(target);
     }
 
-    private void sendCapsuleTouch(ToolCapsule tools,int action,int x) {
-        long now=SystemClock.uptimeMillis();
-        MotionEvent event=MotionEvent.obtain(now,now,action,dp(x),dp(22),0);
-        try { tools.dispatchTouchEvent(event); }
-        finally { event.recycle(); }
-    }
     private void require(boolean value,String message){if(!value)throw new AssertionError(message);checks++;}
     private Object get(String name)throws Exception{return field(name).get(activity);}
     private boolean flag(String name)throws Exception{return field(name).getBoolean(activity);}

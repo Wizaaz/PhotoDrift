@@ -7,4 +7,6 @@
     <item name="photo_album" type="id" />
     <item name="overview_grid" type="id" />
     <item name="open_overview" type="id" />
+    <item name="menu_favorites" type="id" />
+    <item name="menu_trash" type="id" />
 </resources>
