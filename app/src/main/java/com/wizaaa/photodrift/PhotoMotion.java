@@ -13,6 +13,19 @@ final class PhotoMotion {
         return p * (1.45f - .45f*p);
     }
 
+    // Torque around the centre, in units of one drag threshold. A soft limit
+    // keeps the far corner close to the finger even on very tall photos.
+    static float tilt(float grabX, float grabY, float x, float y) {
+        return 3.6f * (float) Math.tanh((grabX * y - grabY * x) * .86f);
+    }
+
+    // Land before the outgoing card clears the screen. The next drag can
+    // take over with no discontinuity in the preview's position or scale.
+    static float arrival(float progress) {
+        float p = Math.max(0, Math.min(1, progress / .66f));
+        return p * (1 + p * (1 - p));
+    }
+
     static long duration(float distance, float forwardVelocity, float viewport) {
         float speed = Math.max(viewport * 4, forwardVelocity);
         float milliseconds = Math.max(120, Math.min(280, 1000 * distance / Math.max(1, speed)));

@@ -1,101 +1,102 @@
+<div align="center">
+
 # 拾光整理 · PhotoDrift
 
-在手机上离线整理相册。每次看一张照片，滑动即可浏览、收藏或标记待回收。整理进度保存在本机，下次打开可以接着看。
+一张一张，整理手机里的照片。
 
-**[下载 0.9.8 APK](https://github.com/Wizaaz/PhotoDrift/releases/download/v0.9.8/PhotoDrift-0.9.8.apk)** · [更新说明](docs/releases/v0.9.8.md) · [历史版本](https://github.com/Wizaaz/PhotoDrift/releases)
+**[下载 1.0 正式版 APK](https://github.com/Wizaaz/PhotoDrift/releases/download/v1.0/PhotoDrift-1.0.apk)**　·　[发行说明](https://github.com/Wizaaz/PhotoDrift/releases/tag/v1.0)　·　[校验文件](https://github.com/Wizaaz/PhotoDrift/releases/download/v1.0/PhotoDrift-1.0.apk.sha256)
 
-支持 Android 16 及以上版本（API 36+）。首次打开时可以授权访问所有照片，也可以只允许访问选定的照片。
+Android 16 及以上　·　本地处理　·　无需联网
 
-本分支的 [0.9.9-preview.1 预发行版](https://github.com/Wizaaz/PhotoDrift/releases/tag/v0.9.9-preview.1) 使用独立包名 `com.wizaaa.photodrift.preview`，可以和正式版同时安装。两个版本的整理进度、待回收队列和权限各自独立。系统相册中的收藏和回收操作仍会影响同一批照片。完成下方的 Flutter AAR 构建后，运行 `./gradlew assemblePreview` 即可生成预览包。
+<img src="docs/images/review.png" width="23%" alt="逐张整理"> <img src="docs/images/details.png" width="23%" alt="翻到背面查看拍摄信息"> <img src="docs/images/filmstrip.png" width="23%" alt="时光胶片"> <img src="docs/images/wall.png" width="23%" alt="深色照片墙">
 
-## 整理照片
+<sub>整理页、照片背面、时光胶片与照片墙。界面示例使用合成图片。</sub>
 
-| 手势 | 整理 | 收藏夹 | 待回收 |
-| --- | --- | --- | --- |
-| 上滑 | 下一张 | 下一张收藏 | 下一张待回收 |
-| 下滑 | 沿浏览记录返回 | 上一张收藏 | 上一张待回收 |
-| 左滑 | 收藏 | 保持收藏并看下一张 | 改为收藏 |
-| 右滑 | 加入待回收 | 加入待回收 | 保持待回收 |
+</div>
 
-照片周围的空白处也能滑动。拖动时，照片上方的圆环会显示操作进度。轻点照片可从原位打开详情，双击或双指缩放，放大后可以拖动查看。恢复到整张照片后，下拉可回到整理页，轻拉松手则回弹。点日期旁的色样可查看并复制照片配色。
+## 从一张照片开始
 
-**右滑不会立即删除原图。** 在「更多 → 待回收」中可以撤回单张，或点「全部回收」并通过 Android 系统确认，将照片移入系统回收站。取消确认会保留队列。超过 1000 张时分批处理。系统回收站的保留时间由设备决定。
+打开拾光整理，选择允许访问的照片。可以一次只整理旅行相册，也可以从整个图库开始。每次打开，应用会记住上次整理到的位置。
 
-收藏操作会尝试通过 Android MediaStore 同步到系统相册。仅授权部分照片时，系统可能拒绝同步。不同厂商的相册对收藏标记的显示可能不同。
+| 手势 | 整理页上的操作 |
+| --- | --- |
+| 上滑 | 看下一张 |
+| 下滑 | 回到上一张 |
+| 左滑 | 收藏 |
+| 右滑 | 放入待回收队列 |
+| 轻点 | 打开大图，双指缩放查看细节 |
+| 双击 | 翻到背面查看拍摄信息，再次双击翻回 |
+| 长按 | 暂时隐藏菜单和日期，松手恢复 |
+| 双指捏合 | 展开时光胶片，继续捏合进入照片墙 |
 
-## 选择整理范围
+照片周围的留白也能滑动。拖动时，上方会显示即将执行的操作。改变主意时，把照片拖回中央再松手。
 
-- **相册**　点左上角进度环或「更多 → 按相册整理」。所选相册会保留到下次启动，选择「全部相册」可返回完整图库。
-- **日期**　在「更多 → 按时间整理」选择起止日期，包含结束当天。缺少拍摄日期时使用加入相册的日期。
-- **指定照片**　在「更多 → 选择照片」中选择本机照片。选择成功或按日期重新整理后会回到全部相册范围。
-- **增量刷新**　首次读取时随机排序。刷新只追加新照片，保留已有进度。主动重新整理会保留收藏并排除待回收照片。
-- **收藏夹与待回收**　点右上角「更多」，第一排会显示两个列表和各自的张数。进入任一列表后，点左上角的网格图标打开总览，点箭头返回整理。这两个列表覆盖整个图库，不受当前整理范围限制。
+**右滑后原图仍在系统相册中。** 打开右上角「更多 → 待回收」检查队列，可以撤回单张。选择「全部回收」并通过 Android 系统确认后，照片才会移入系统回收站。保留期限由设备决定。
+
+## 找到想整理的那一段
+
+- **按相册**　轻点左上角进度环切换相册。选择「全部相册」即可返回完整图库。
+- **按时间**　在「更多 → 按时间整理」选择起止日期，结束当天也包含在内。照片缺少拍摄日期时，使用加入相册的日期。
+- **自己挑选**　在「更多 → 选择照片」中指定这一轮要看的照片。按日期或指定照片重新整理后，会回到全部相册范围。
+- **快速跳转**　在胶片中左右滑动或拖动下方刻度。在照片墙中上下浏览，点选一张照片继续整理。跳过的照片保留原来的状态，按系统返回键可取消跳转。
+
+首次读取时照片会随机排列。刷新图库只追加新照片，保留已有进度。主动重新整理会保留收藏并排除待回收照片。
+
+## 收藏、撤销与回看
+
+刚收藏或标记待回收后，打开「更多」，轻点缩略图旁的撤销操作。继续翻图、切换列表或刷新后，最近一次撤销入口会消失。下滑回看不会撤销收藏。
+
+收藏夹和待回收列表覆盖整个可访问图库。进入列表后，轻点左上角网格图标可查看总览。两个列表中的上下滑动用于前后浏览，左右滑动按下表处理。
+
+| 所在列表 | 左滑 | 右滑 |
+| --- | --- | --- |
+| 收藏夹 | 保持收藏，继续浏览 | 加入待回收 |
+| 待回收 | 改为收藏 | 保持待回收 |
+
+应用会尝试通过 Android MediaStore 同步系统收藏。仅授权部分照片时，系统可能拒绝同步。不同厂商的相册对收藏标记的显示也可能不同。
 
 ## 外观与隐私
 
-「更多 → 外观」提供跟随系统、浅色和深色模式，以及包括纯黑、纯白在内的 11 种主题色。浅色使用浅灰背景和白色控件，深色主屏使用纯黑背景。整理页底部中央是收藏和待回收，两侧是上一张和下一张。按住按钮或滑动照片时，对应的按钮会展开显示操作名称。按住后滑出原按钮即可取消。
+「更多 → 外观」提供跟随系统、浅色和深色模式，以及 11 种主题色。轻点日期旁的色样可查看和复制照片配色。
 
-照片读取、配色提取和整理记录都在本机完成。应用不上传原图，不提供云同步、视频整理或重复照片识别。卸载会清除应用内的进度、收藏记录和待回收队列，系统相册中的照片仍保留。应用数据库不参与云备份或跨设备迁移。
+照片读取、配色提取和整理记录都在设备上完成。应用没有申请网络权限，不上传照片，也不提供云同步。当前版本仅整理照片。
 
-## 在 Android Studio 中运行
+**卸载前请留意**，本地进度、应用内收藏记录与待回收队列会随卸载清除。整理数据库不参与云备份或跨设备迁移。已经同步到系统相册的操作不会随卸载撤销。
 
-1. 用 Android Studio 打开本目录，安装 Android SDK Platform 37.0 与 Build Tools 36.0.0，让 Gradle 同步。
-2. 使用 Flutter 3.47.2，并通过 Android SDK Manager 安装 NDK 28.2.13676358。在 `flutter_dock` 中运行 `flutter pub get` 和 `flutter build aar --no-profile --target-platform android-arm64,android-x64`。Windows 可从项目根目录运行 `.\tools\build_flutter_dock.ps1`。
-3. 连接 Android 16 / 17 手机，启用开发者选项和 USB 调试，运行 `app`；或者在已配置 SDK 的电脑上执行 `./gradlew assembleDebug`。
-4. 首次启动点击“选择照片”。安装包在 `app/build/outputs/apk/debug/app-debug.apk`。
+## 安装与升级
 
-项目使用 Java、Android 原生 View、MediaStore、SQLite 和 Google AndroidX DynamicAnimation。整理页通过 Flutter add-to-app 加载[照片操作按钮](flutter_dock/lib/src/photo_actions.dart)。首次构建需要下载工具和依赖，应用运行时不需要联网。
+下载发行页的 `PhotoDrift-1.0.apk`，在 Android 16 或更新版本的设备上打开安装。可用同页的 SHA-256 文件校验下载内容。
 
-图标组件依赖的 prism_ui 版本记录在 `flutter_dock/pubspec.lock`。[弹簧动画](flutter_dock/lib/src/prism/dock_spring.dart)改编自 prism_ui 的 NavigationDock，沿用 [prism_ui 的 GPL-3.0 许可证](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/LICENSE)。
+1.0 沿用 0.9.9 至 0.9.12 系列的包名 `com.wizaaa.photodrift.preview` 和签名证书，支持同签名覆盖安装。包名中的 `.preview` 用于保留升级兼容性。早期版本 `com.wizaaa.photodrift` 可与 1.0 并存，两者的整理进度、权限和队列各自独立，系统相册中的操作会影响同一批照片。
 
-应用内操作图标来自 [Phosphor](https://phosphoricons.com/)，变形轮廓由 [Morphicons](https://www.morphicons.com/) 生成。更新图标资产时运行 `npm install --prefix .toolchains/morphicons --ignore-scripts morphicons@2.0.2 @phosphor-icons/core@2.1.1 svgpath@2.6.0`，再运行 `node tools/generate_morph_icons.mjs`。
+## 从源码构建
 
-### Windows 命令行构建
+应用使用 Java、Android 原生 View、MediaStore、SQLite 和 AndroidX DynamicAnimation。请准备 JDK 17、Android SDK Platform 37 和 Build Tools 36.0.0。用 Android Studio 打开仓库根目录，或设置好 `ANDROID_HOME` 后运行以下命令。首次构建需要下载依赖。
 
-需要 JDK 17、Android SDK Platform 37.0 与 Build Tools 36.0.0。已有 Java 时可直接使用；使用 Scoop 安装的命令如下：
-
-```powershell
-scoop bucket add java
-scoop install java/temurin17-jdk
+```sh
+./gradlew assembleDebug testDebugUnitTest lintDebug
+./gradlew assembleRelease
 ```
 
-Scoop 会设置用户 `JAVA_HOME` 并将 JDK 的 `bin` 加入 `PATH`。安装后重开终端，在项目根目录创建不提交到 Git 的 `local.properties`，设置 SDK 的实际路径，例如：
+Windows 下使用 `gradlew.bat`。调试包和发行包分别输出到 `app/build/outputs/apk/debug/` 和 `app/build/outputs/apk/release/`。
 
-```properties
-sdk.dir=C\:/Users/your-name/AppData/Local/Android/Sdk
-```
+为兼容既有安装，GitHub 发行包使用原构建机的 Android Debug 证书签署 Release 构建。仓库不包含私钥。其他机器自行构建的 APK 通常无法直接覆盖 GitHub 发行包。
 
-然后执行：
+### 设备测试
 
-```powershell
-java -version
-javac -version
-.\tools\build_flutter_dock.ps1
-.\gradlew.bat assembleDebug testDebugUnitTest lintDebug
-```
+请使用装有合成照片的专用模拟器。部分测试会修改收藏和待回收状态，`tools/verify_emulator.py` 还会重置测试应用的数据。
 
-项目使用 AGP 9.2.0、Gradle 9.4.1 和 JDK 17。运行 `./gradlew assembleRelease testDebugUnitTest lintRelease` 构建发行包并检查代码。发行包目前沿用本机测试签名以兼容已有安装。换用其他密钥构建的 APK 无法直接覆盖安装。正式上架前应独立管理签名密钥。
-
-## 测试
-
-在 `flutter_dock` 目录执行 `flutter test`。Android 单元测试覆盖手势判定、浏览历史、相册分组、日期范围、缩放几何及弹簧曲线。
-
-设备测试请使用带合成照片的专用模拟器。先构建 Flutter AAR，再从仓库根目录执行以下命令。把 `transitions` 换成表中的其他套件名即可单独运行。
-
-```powershell
-.\gradlew.bat assembleDebug assembleDebugAndroidTest
+```sh
+./gradlew assembleDebug assembleDebugAndroidTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w -r -e suite transitions com.wizaaa.photodrift.test/com.wizaaa.photodrift.ViewerTestRunner
+adb shell am instrument -w -r -e suite stage com.wizaaa.photodrift.test/com.wizaaa.photodrift.ViewerTestRunner
 ```
 
-| 套件 | 检查范围 |
-| --- | --- |
-| `transitions` | 菜单中途关闭、页面快速切换、延迟解码和底栏交接 |
-| `system_bars`、`layout` | 系统栏边界、按钮文字、空列表和浏览恢复 |
-| `stage`、`feedback` | 极端长宽比、空白区域手势、主题对比度和操作反馈 |
-| `swipe`、`handoff` | 拖动取消、换图、连续操作和写入失败 |
-| `favorites`、`review`、`review_navigation` | 系统收藏、队列升级、增量刷新和浏览边界 |
-| `preview`、`motion`、`navigation` | 解码质量、布局次数、帧指标和大图库切换 |
+将 `stage` 换成 `swipe`、`handoff`、`favorites` 或 `review_navigation` 可分别检查滑动、连续换图、收藏和浏览历史。完整入口见 [ViewerTestRunner](app/src/androidTest/java/com/wizaaa/photodrift/ViewerTestRunner.java)。
 
-`tools/verify_emulator.py` 使用专用的 `PhotoDrift_API37` 模拟器，会重置其中的应用数据。脚本依赖 Pillow 和 `ANDROID_HOME`。截图、录像及测试日志写入 `qa-output/`。旧版设计和性能记录保留在 [docs](docs/)。
+## 致谢
+
+操作图标来自 [Phosphor](https://phosphoricons.com/)，轮廓插值使用 [Morphicons](https://www.morphicons.com/)。部分弹出动画和圆角响应改编自 [prism_ui](https://github.com/chen08209/prism_ui) 的 GPL-3.0 代码。详见[第三方声明](third_party/NOTICE.md)和[随包许可](app/src/main/assets/licenses/)。
+
+早期 Flutter 底栏实验保存在 [flutter_dock](flutter_dock/)，当前 Android 构建无需 Flutter。历次设计记录和发行说明见 [docs](docs/)。

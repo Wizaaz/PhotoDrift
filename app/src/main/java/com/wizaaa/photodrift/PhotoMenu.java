@@ -3,6 +3,7 @@ package com.wizaaa.photodrift;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -11,6 +12,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.function.Consumer;
@@ -20,7 +22,8 @@ import java.util.function.Consumer;
 final class PhotoMenu extends ScrollView {
     private static final int INSET = 10;
     private static final int TILE_RADIUS = ContinuousCorner.CARD - INSET;
-    enum Action { FAVORITES, TRASH, PICK, ALBUMS, DATES, REFRESH, APPEARANCE }
+    record UndoItem(Bitmap image, String title) {}
+    enum Action { UNDO, FAVORITES, TRASH, PICK, ALBUMS, DATES, REFRESH, APPEARANCE }
 
     private final LinearLayout rows;
     private final Dialog dialog;
@@ -28,9 +31,10 @@ final class PhotoMenu extends ScrollView {
     private final int ink, accent;
 
     static void show(Activity activity, View anchor, int favorites, int queued,
-                     boolean inFavorites, boolean inTrash, Consumer<Action> selected) {
+                     boolean inFavorites, boolean inTrash, UndoItem undo, Consumer<Action> selected) {
         PhotoMenu menu = new PhotoMenu(activity, selected);
         menu.collections(favorites, queued, inFavorites, inTrash);
+        if (undo != null) menu.undoRow(undo);
         menu.row(Action.PICK, "选择照片", R.drawable.ic_photo);
         menu.row(Action.ALBUMS, "按相册整理", R.drawable.ic_album);
         menu.row(Action.DATES, "按时间整理", R.drawable.ic_calendar);
@@ -108,6 +112,38 @@ final class PhotoMenu extends ScrollView {
         name.setPadding(0, dp(6), 0, 0);
         tile.addView(name);
         return tile;
+    }
+
+    private void undoRow(UndoItem item) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setId(R.id.menu_undo);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(9), dp(9), dp(14), dp(9));
+        row.setBackground(ripple(accent, (ink & 0xffffff) | 0x0b000000));
+        row.setFocusable(true);
+        row.setContentDescription(item.title);
+        row.setOnClickListener(v -> select(Action.UNDO));
+        if (item.image != null && !item.image.isRecycled()) {
+            RoundedFrame mask = new RoundedFrame(getContext(), 10);
+            ImageView image = new ImageView(getContext());
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setImageBitmap(item.image);
+            mask.addView(image, new RoundedFrame.LayoutParams(-1, -1));
+            row.addView(mask, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        }
+        TextView title = new TextView(getContext());
+        title.setText(item.title);
+        title.setTextSize(15);
+        title.setTextColor(ink);
+        title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setPadding(dp(11), 0, 0, 0);
+        title.setMinHeight(dp(36));
+        title.setCompoundDrawablesRelative(null, null, icon(R.drawable.ic_restore, accent, 20), null);
+        row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(6);
+        rows.addView(row, lp);
     }
 
     private void row(Action action, String label, int drawable) {

@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** A direct-manipulation photo card: drag, threshold feedback, fling and spring return. */
-final class SwipeCard extends RoundedFrame {
+final class SwipeCard extends RoundedFrame implements SwipeTrail.Target {
     private static final float DRAG_SHRINK = .025f;
     private static final float DRAG_STRETCH_X = .035f;
     private static final float DRAG_COMPRESS_Y = .015f;
@@ -26,6 +26,8 @@ final class SwipeCard extends RoundedFrame {
         int color(String direction);
         int icon(String direction);
         void onDrag(String direction, float progress);
+        default void onFlip() { }
+        default void onImmersion(boolean active) { }
         default void onCommit(String direction) { }
         default android.graphics.RectF viewport() { return null; }
         default void onRelease(String direction) { }
@@ -40,7 +42,38 @@ final class SwipeCard extends RoundedFrame {
     private Listener listener;
     private VelocityTracker velocity;
     private ValueAnimator flight;
-    private float downX, downY;
+    private boolean coasting;
+    private SwipeTrail trail;
+    private final CardSurface surface;
+    private final int doubleSlop;
+    private boolean secondTap;
+    private final Runnable openPhoto = this::performClick;
+    private boolean tickOnReturn;
+
+    SwipeTrail takeTrail() {
+        SwipeTrail result = trail;
+        trail = null;
+        return result;
+    }
+
+    private void samplePose() {
+        if (trail == null) trail = new SwipeTrail(density);
+        trail.add(getTranslationX(), getTranslationY(), getRotation(), getScaleX(), getScaleY());
+    }
+
+    @Override public void apply(float x, float y, float angle, float sx, float sy) {
+        setTranslationX(x);
+        setTranslationY(y);
+        setRotation(angle);
+        setScaleX(sx);
+        setScaleY(sy);
+    }
+    private float downX, downY, gripX, gripY, angularVelocity;
+    private final SpringAnimation turn = new SpringAnimation(this, DynamicAnimation.ROTATION)
+            .setSpring(new SpringForce(0).setStiffness(840).setDampingRatio(.79f))
+            .setMinimumVisibleChange(.006f);
+    private boolean immersed;
+    private final Runnable hold = this::beginImmersion;
     private float originX, originY, scaleOffsetX, scaleOffsetY;
     private float leftGain=1,rightGain=1,upGain=1,downGain=1;
     private boolean tracking, dragged, pickedUp, thresholdCrossed, transitioning;
@@ -49,9 +82,12 @@ final class SwipeCard extends RoundedFrame {
     private final Runnable releaseRate = this::releaseMotionRate;
 
     SwipeCard(Context context) {
-        super(context, ContinuousCorner.PHOTO_RADIUS_DP);
+        super(context, ContinuousCorner.PHOTO_RADIUS_DP, false);
         density = getResources().getDisplayMetrics().density;
+        surface = new CardSurface(this);
+        doubleSlop = ViewConfiguration.get(context).getScaledDoubleTapSlop();
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
+        turn.addUpdateListener((animation, angle, speed) -> angularVelocity = speed);
         setClickable(true);
         setClipToOutline(true);
         setElevation(0);
@@ -68,7 +104,44 @@ final class SwipeCard extends RoundedFrame {
 
     boolean onStageTouchEvent(MotionEvent event) { return handleTouch(event,true); }
 
+    @Override public void onDrawForeground(android.graphics.Canvas canvas) {
+        super.onDrawForeground(canvas);
+        surface.draw(canvas);
+    }
+
+    void cancelTap() {
+        removeCallbacks(openPhoto);
+        secondTap = false;
+    }
+
+    private void beginImmersion() {
+        if (!tracking || dragged || pickedUp || transitioning || !isEnabled() || !isShown()
+                || !listener.canSwipe("up")) return;
+        surface.release();
+        immersed = true;
+        releaseVelocity();
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        listener.onImmersion(true);
+    }
+
+    void cancelHold() {
+        cancelTap();
+        removeCallbacks(hold);
+        if (immersed) {
+            immersed = tracking = false;
+            listener.onImmersion(false);
+            releaseMotionRate();
+        }
+    }
+
     private boolean handleTouch(MotionEvent event, boolean fromStage) {
+        int actionType = event.getActionMasked();
+        if (actionType != MotionEvent.ACTION_MOVE) removeCallbacks(hold);
+        if (immersed) {
+            if (actionType == MotionEvent.ACTION_UP || actionType == MotionEvent.ACTION_CANCEL
+                    || actionType == MotionEvent.ACTION_POINTER_DOWN) cancelHold();
+            return true;
+        }
         if (!isEnabled()) return false;
         if (listener == null || transitioning) return true;
         switch (event.getActionMasked()) {
@@ -83,17 +156,28 @@ final class SwipeCard extends RoundedFrame {
                 releaseVelocity();
                 velocity = VelocityTracker.obtain();
                 trackVelocity(event);
+                secondTap = !fromStage && getHandler() != null && getHandler().hasCallbacks(openPhoto)
+                        && Math.hypot(event.getRawX() - downX, event.getRawY() - downY) <= doubleSlop;
+                removeCallbacks(openPhoto);
                 downX = event.getRawX(); downY = event.getRawY();
                 originX = getTranslationX() / resistance(getTranslationX(), true);
                 originY = getTranslationY() / resistance(getTranslationY(), false);
                 float originScaleX = getScaleX(), originScaleY = getScaleY();
                 pickedUp = Math.hypot(originX, originY) > .5f || Math.abs(originScaleX - 1) > .001f
                         || Math.abs(originScaleY - 1) > .001f;
+                gripX = fromStage ? 0 : 2 * event.getX() / Math.max(1, getWidth()) - 1;
+                gripY = fromStage ? 0 : 2 * event.getY() / Math.max(1, getHeight()) - 1;
+                if (!fromStage && !pickedUp) {
+                    if (getRotation() != 0) turn.animateToFinalPosition(0);
+                    if (!secondTap) surface.press(gripX, gripY);
+                    postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+                }
                 float originProgress = progressFor(originX, originY);
                 float originSqueeze = horizontalProgress(originX, originY, originProgress);
                 float originBase = 1 - originProgress * DRAG_SHRINK;
                 scaleOffsetX = originScaleX - (originBase + DRAG_STRETCH_X * originSqueeze);
                 scaleOffsetY = originScaleY - (originBase - DRAG_COMPRESS_Y * originSqueeze);
+                trail = null;
                 dragged = false;
                 tracking = true;
                 thresholdCrossed = false;
@@ -103,6 +187,7 @@ final class SwipeCard extends RoundedFrame {
                 trackVelocity(event);
                 float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
                 if (!dragged && !pickedUp && Math.max(Math.abs(dx), Math.abs(dy)) <= slop) return true;
+                if (!dragged) removeCallbacks(hold);
                 dragged = true;
                 dx += originX; dy += originY;
                 String direction = SwipeDecision.direction(dx, dy);
@@ -110,6 +195,10 @@ final class SwipeCard extends RoundedFrame {
                 // Each axis follows the finger independently, including across diagonals and the center.
                 setTranslationX(dx * resistance(dx, true));
                 setTranslationY(dy * resistance(dy, false));
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    turn.animateToFinalPosition(PhotoMotion.tilt(gripX, gripY,
+                            getTranslationX() / threshold(), getTranslationY() / threshold()));
+                }
                 float progress = progressFor(dx, dy);
                 float originLength = originX * originX + originY * originY;
                 float weight = originLength < .25f ? 1 - progress : Math.max(0, Math.min(1,
@@ -118,6 +207,8 @@ final class SwipeCard extends RoundedFrame {
                 float base = 1 - progress * DRAG_SHRINK;
                 setScaleX(base + DRAG_STRETCH_X * squeeze + weight * scaleOffsetX);
                 setScaleY(base - DRAG_COMPRESS_Y * squeeze + weight * scaleOffsetY);
+                surface.drag(getTranslationX(), getTranslationY());
+                samplePose();
                 badgeDirection = direction;
                 listener.onDrag(direction, allowed ? progress : 0);
                 boolean crossed = allowed && (thresholdCrossed ? progress > .74f : progress >= 1);
@@ -136,14 +227,28 @@ final class SwipeCard extends RoundedFrame {
                         velocity.getXVelocity(), velocity.getYVelocity(), threshold(), density);
                 float velocityX = velocity.getXVelocity(), velocityY = velocity.getYVelocity();
                 releaseVelocity();
+                surface.release();
                 if (commit) animateAction(action, velocityX, velocityY);
                 else {
-                    if (!fromStage && !dragged && !pickedUp && Math.max(Math.abs(x), Math.abs(y)) < slop) performClick();
-                    settle(velocityX,velocityY);
+                    if (!fromStage && !dragged && !pickedUp && Math.max(Math.abs(x), Math.abs(y)) < slop) {
+                        if (secondTap) {
+                            surface.clear();
+                            listener.onFlip();
+                            releaseMotionRate();
+                            return true;
+                        }
+                        postDelayed(openPhoto, ViewConfiguration.getDoubleTapTimeout());
+                    }
+                    boolean substantial = dragged && Math.hypot(getTranslationX(), getTranslationY()) > dp(32);
+                    if (dragged || pickedUp) settle(velocityX, velocityY);
+                    else postDelayed(releaseRate, 200);
+                    tickOnReturn = substantial && ValueAnimator.areAnimatorsEnabled();
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_POINTER_DOWN:
+                cancelTap();
+                surface.release();
                 tracking = false;
                 releaseVelocity();
                 settle();
@@ -173,15 +278,22 @@ final class SwipeCard extends RoundedFrame {
     }
 
     void animateAction(String direction) {
+        trail = null;
         animateAction(direction, 0, 0);
     }
 
     private void animateAction(String direction, float velocityX, float velocityY) {
         if (!isEnabled() || transitioning || listener == null || !listener.canSwipe(direction)) return;
+        cancelHold();
+        float spin = angularVelocity;
+        float startAngle = getRotation();
+        float targetAngle = dragged ? 1.4f * PhotoMotion.tilt(gripX, gripY,
+                (getTranslationX() + velocityX * .065f) / threshold(),
+                (getTranslationY() + velocityY * .065f) / threshold()) : 0;
         transitioning = true;
         boostMotionRate();
         cancelSprings();
-        performHapticFeedback("right".equals(direction) ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.GESTURE_END);
+        samplePose();
         outgoing = direction;
         releaseVelocity();
         badgeDirection = direction;
@@ -202,9 +314,15 @@ final class SwipeCard extends RoundedFrame {
             case "down": y = viewport.bottom-centerY+scaledHeight/2+dp(12); break;
             default: y = viewport.top-centerY-scaledHeight/2-dp(12); break;
         }
+        // Include the swept corner in the exit distance.
+        float clearance = Math.abs((float)Math.sin(Math.toRadians(targetAngle))) * .5f;
+        if (horizontal) x += Math.signum(x) * scaledHeight * clearance;
+        else y += Math.signum(y) * scaledWidth * clearance;
         boolean alreadyOutside=horizontal?(x<0?getTranslationX()<=x:getTranslationX()>=x):(y<0?getTranslationY()<=y:getTranslationY()>=y);
         listener.onRelease(direction);
+        if (!horizontal) performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
         if (alreadyOutside || !ValueAnimator.areAnimatorsEnabled()) {
+            trail.add(x, y, targetAngle, targetScaleX, targetScaleY);
             setAlpha(0);
             listener.onFlightEnd(false);
             listener.onSwipe(direction);
@@ -220,6 +338,7 @@ final class SwipeCard extends RoundedFrame {
         float start=horizontal?startX:startY,target=horizontal?targetX:targetY;
         // Each axis starts at the release velocity, including a diagonal's smaller component.
         // The incoming card uses the same flight clock and is promoted without a second entrance.
+        SwipeTrail path = trail;
         flight=ValueAnimator.ofFloat(0,1);
         flight.setDuration(duration);
         flight.setInterpolator(new android.view.animation.LinearInterpolator());
@@ -227,18 +346,25 @@ final class SwipeCard extends RoundedFrame {
             float t=(float)a.getAnimatedValue();
             float frameX = PhotoMotion.position(startX,targetX,velocityX,t,duration);
             float frameY = PhotoMotion.position(startY,targetY,velocityY,t,duration);
+            setRotation(PhotoMotion.position(startAngle, targetAngle, spin, t, duration));
             setTranslationX(frameX);
             setTranslationY(frameY);
             setScaleX(PhotoMotion.position(startScaleX,targetScaleX,0,t,duration));
             setScaleY(PhotoMotion.position(startScaleY,targetScaleY,0,t,duration));
-            listener.onFlightProgress(((horizontal ? frameX : frameY) - start) / (target - start));
+            path.add(frameX, frameY, getRotation(), getScaleX(), getScaleY());
+            if (!coasting) listener.onFlightProgress(((horizontal ? frameX : frameY) - start) / (target - start));
         });
         flight.addListener(new AnimatorListenerAdapter() {
                     private boolean cancelled;
                     @Override public void onAnimationCancel(Animator animation) { cancelled = true; }
                     @Override public void onAnimationEnd(Animator animation) {
                         flight=null;
-                        if (!cancelled) {
+                        if (coasting) {
+                            coasting = false;
+                            setVisibility(INVISIBLE);
+                            transitioning = false;
+                            releaseMotionRate();
+                        } else if (!cancelled) {
                             listener.onFlightEnd(true);
                             listener.onSwipe(direction);
                         }
@@ -247,8 +373,22 @@ final class SwipeCard extends RoundedFrame {
         flight.start();
     }
 
+    // Detach the existing trajectory from the deck's progress callbacks. The
+    // very same view finishes moving, without a snapshot or restarting its clock.
+    void handOffFlight() {
+        if (flight == null || coasting || flight.getAnimatedFraction() < .28f) return;
+        coasting = true;
+        setEnabled(false);
+        setTranslationZ("down".equals(outgoing) ? 0 : dp(1.5f));
+        listener.onFlightEnd(true);
+        listener.onSwipe(outgoing);
+    }
+
+    boolean coasting() { return coasting; }
+
     void reveal() {
         boolean entering = transitioning;
+        cancelHold();
         cancelFlight();
         animate().setListener(null).cancel();
         cancelSprings();
@@ -262,6 +402,7 @@ final class SwipeCard extends RoundedFrame {
     }
 
     void revealInPlace() {
+        cancelHold();
         cancelFlight();
         animate().setListener(null).cancel();
         cancelSprings(); releaseVelocity();
@@ -283,6 +424,7 @@ final class SwipeCard extends RoundedFrame {
 
     void adoptPreview() {
         // The preview is already on screen. Keep its live scale spring running.
+        cancelHold();
         cancelFlight();animate().setListener(null).cancel();
         releaseVelocity();
         tracking = dragged = pickedUp = thresholdCrossed = transitioning = false;
@@ -305,7 +447,10 @@ final class SwipeCard extends RoundedFrame {
 
     private void springHome(float velocityX,float velocityY) {
         boostMotionRate();
+        float spin = angularVelocity;
         cancelSprings();
+        turn.setStartVelocity(spin);
+        turn.animateToFinalPosition(0);
         spring(DynamicAnimation.TRANSLATION_X, 0,430,.76f,velocityX);
         spring(DynamicAnimation.TRANSLATION_Y, 0,430,.86f,velocityY);
         spring(DynamicAnimation.SCALE_X, 1);
@@ -320,7 +465,7 @@ final class SwipeCard extends RoundedFrame {
     }
 
     private void releaseMotionRate() {
-        boolean moving=tracking||transitioning;
+        boolean moving=tracking||transitioning||turn.isRunning();
         for(SpringAnimation spring:springs) moving|=spring.isRunning();
         if(moving)postDelayed(releaseRate,80);
         else setRequestedFrameRate(REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);
@@ -335,11 +480,23 @@ final class SwipeCard extends RoundedFrame {
         SpringAnimation animation = new SpringAnimation(this, property);
         animation.setSpring(new SpringForce(target).setStiffness(stiffness).setDampingRatio(damping));
         animation.setStartVelocity(velocity);
+        if (property == DynamicAnimation.TRANSLATION_X || property == DynamicAnimation.TRANSLATION_Y) {
+            animation.addUpdateListener((a, value, speed) -> {
+                if (tickOnReturn && Math.hypot(getTranslationX(), getTranslationY()) <= dp(2)) {
+                    tickOnReturn = false;
+                    if (isShown() && hasWindowFocus()) performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK);
+                }
+            });
+        }
         springs.add(animation);
         animation.start();
     }
 
     private void cancelSprings() {
+        tickOnReturn = false;
+        turn.cancel();
+        turn.setStartVelocity(0);
+        angularVelocity = 0;
         for (SpringAnimation animation : springs) animation.cancel();
         springs.clear();
     }
@@ -349,6 +506,9 @@ final class SwipeCard extends RoundedFrame {
     }
 
     private void reset() {
+        surface.clear();
+        turn.cancel();
+        setRotation(0);
         setTranslationX(0); setTranslationY(0); setAlpha(1);
         setScaleX(1); setScaleY(1);
     }
@@ -356,6 +516,8 @@ final class SwipeCard extends RoundedFrame {
     private void releaseVelocity() { if (velocity != null) { velocity.recycle(); velocity = null; } }
 
     @Override protected void onDetachedFromWindow() {
+        surface.clear();
+        cancelHold();
         cancelFlight();
         removeCallbacks(releaseRate);
         setRequestedFrameRate(REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);

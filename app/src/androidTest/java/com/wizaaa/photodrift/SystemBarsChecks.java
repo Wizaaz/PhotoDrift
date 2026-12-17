@@ -16,7 +16,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 
-/** Check the rendered dock shadow and photo across the system navigation boundary. */
+/** Check the unobstructed photo stage across the system navigation boundary. */
 final class SystemBarsChecks {
     static void run(Instrumentation test) {
         Activity activity=null;Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;
@@ -28,7 +28,7 @@ final class SystemBarsChecks {
             while(!laidOut[0]&&SystemClock.uptimeMillis()<deadline){
                 test.runOnMainSync(()->laidOut[0]=!flag(target,"busy")
                         &&view(target,"canvas").getWidth()>0&&view(target,"root").getRootWindowInsets()!=null
-                        &&view(target,"flutterDock").getAlpha()==1);
+                        &&view(target,"actionBar").getVisibility()==View.GONE);
                 SystemClock.sleep(30);
             }
             require(laidOut[0],"review stage laid out");
@@ -43,11 +43,12 @@ final class SystemBarsChecks {
                 int[] position=new int[2];deck.getLocationOnScreen(position);
                 require(position[1]==0,"photo stage starts at the top of the window");
                 require(position[1]+deck.getHeight()==size[1],"photo stage extends through the system navigation area");
-                controls.getLocationOnScreen(position);
-                require(position[1]+controls.getHeight()<=size[1]-bars.bottom,"buttons remain above the system gesture area");
-                View dock=view(target,"flutterDock");
-                dock.getLocationOnScreen(position);
-                require(position[1]+dock.getHeight()==size[1],"Flutter dock can draw through the system navigation area");
+                require(!controls.isShown(),"review keeps the bottom of the photo stage free");
+                View metadata=view(target,"metadata");
+                if (metadata.isShown()) {
+                    metadata.getLocationOnScreen(position);
+                    require(position[1]+metadata.getHeight()<=size[1]-bars.bottom,"metadata clears system gestures");
+                }
             });
             require(navigation[0]>0,"system navigation bar is visible");
             int background=target.getColor(R.color.canvas);
@@ -150,7 +151,7 @@ final class SystemBarsChecks {
     private static void requireContinuousEdge(Bitmap screenshot,int inset,int background) {
         int width=screenshot.getWidth(),height=screenshot.getHeight();
         int edge=height-inset;
-        // Sample beside the pill's rounded ends, where only its shadow crosses the inset.
+        // Sample both sides of the gesture inset.
         for(int x:new int[]{width/12,11*width/12}) {
             int above=screenshot.getPixel(x,edge-1),below=screenshot.getPixel(x,edge+1);
             require(channelDifference(above,below)<=3,

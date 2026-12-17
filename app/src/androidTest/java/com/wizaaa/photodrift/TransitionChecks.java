@@ -93,14 +93,14 @@ final class TransitionChecks {
                     android.graphics.RectF frame = (android.graphics.RectF)member(layer,"frame");
                     require(!frame.isEmpty() && ((View)get("canvas")).getAlpha()==0,
                             "one morphing frame owns the photo during aspect ratio changes");
-                    require(!((View)get("flutterDock")).isEnabled(), "outgoing dock stops taking input");
+                    require(!((View)get("palette")).isEnabled(), "outgoing caption stops taking input");
                     call("toggleTrash");
                     require(get("pageGhost")!=null && flag("pageChanging"), "reversal keeps a composite of the in-flight frame");
                 } catch (Exception error) { throw new RuntimeException(error); }
             });
             await(() -> !flag("pageChanging") && flag("photoAvailable"), "review settles after fast return");
             require(get("pageGhost")==null && ((View)get("canvas")).getAlpha()==1 &&
-                    ((View)get("flutterDock")).isEnabled(), "photo and dock reclaim input after reversal");
+                    ((View)get("palette")).isEnabled() && get("actions")==null, "photo and palette reclaim input without a review toolbar");
             int generation=(int)get("imageGeneration");Object bitmap=get("displayedImage");
             Instrumentation.ActivityMonitor viewer=test.addMonitor(PhotoViewerActivity.class.getName(),null,false);
             test.runOnMainSync(()->{try{call("openDetails");}catch(Exception e){throw new RuntimeException(e);}});Activity opened=test.waitForMonitorWithTimeout(viewer,5000);require(opened!=null,"detail opens from a ready review image");test.removeMonitor(viewer);
@@ -123,14 +123,13 @@ final class TransitionChecks {
                             "sheet starts below the window even before the first measure");
                 } catch (Exception e) { throw new RuntimeException(e); }
             });SystemClock.sleep(300);int windowHeight=dialog[0].getWindow().getAttributes().height;
-            require(((View)get("flutterDock")).getAlpha()==0 && ((View)get("actionBar")).getAlpha()==0,
-                    "sheet conceals both dock renderers: flutter="+((View)get("flutterDock")).getAlpha()
-                    +" native="+((View)get("actionBar")).getAlpha()+" visible="+flag("sheetVisible"));
+            require(flag("sheetVisible") && !((View)get("actionBar")).isShown(),
+                    "sheet keeps review free of collection actions");
             test.runOnMainSync(()->{require(dialog[0]==PhotoSheet.create(activity),"menu subpage reuses the same dialog");TextView second=new TextView(activity);second.setText("Settings");PhotoSheet.show(activity,dialog[0],second,dp(400));});SystemClock.sleep(70);
             require(windowHeight==dialog[0].getWindow().getAttributes().height,"sheet morph keeps window geometry and scrim stable");SystemClock.sleep(300);
             require(((ViewGroup)host[0]).getChildCount()==1,"completed sheet transition removes outgoing content");test.runOnMainSync(dialog[0]::dismiss);
-            await(() -> ((View)get("actionBar")).getAlpha()==1 && ((View)get("flutterDock")).getAlpha()==1,
-                    "dismissing sheet restores the review dock");
+            await(() -> !flag("sheetVisible") && !((View)get("actionBar")).isShown(),
+                    "dismissing sheet does not restore collection actions");
             checks++;
             result.putString("stream",checks+" transition checks passed; anchored menu; zero spring layouts; reversible glyph; cold decode cancellation; detail cache; one sheet window\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}

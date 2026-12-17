@@ -1,4 +1,4 @@
-"""Capture the continuous action dock on the dedicated disposable Android 17 AVD."""
+"""Capture the transient swipe cue on the dedicated disposable Android 17 AVD."""
 import json
 import subprocess
 import time
@@ -11,7 +11,7 @@ def photo():
     try:
         qa.photo_name()
     except StopIteration:
-        qa.tap_text("上一张")
+        qa.previous_photo()
 
 
 def hold(direction, name):
@@ -42,9 +42,9 @@ def main():
     try:
         output = qa.adb("shell", "am", "instrument", "-w", "-e", "suite", "feedback",
                         qa.APP+".test/"+qa.APP+".ViewerTestRunner")
-        qa.check("9 dock/surface checks passed" in output, "black theme continuous dock pixel checks")
-        qa.adb("pull", "/sdcard/Android/data/"+qa.APP+"/files/qa/continuous-dock-feedback.png",
-               str(qa.OUT/"093-black-continuous-dock-feedback.png"))
+        qa.check("9 gesture/surface checks passed" in output, "black theme swipe feedback checks")
+        qa.adb("pull", "/sdcard/Android/data/"+qa.APP+"/files/qa/swipe-feedback.png",
+               str(qa.OUT/"093-black-swipe-feedback.png"))
         hold("right", "093-black-recycle-held")
         hold("left", "093-black-favorite-held")
         photo()

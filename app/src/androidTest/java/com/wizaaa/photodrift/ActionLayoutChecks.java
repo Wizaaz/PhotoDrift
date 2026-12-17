@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Layout;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.TextView;
 import java.lang.reflect.Field;
@@ -51,7 +52,20 @@ final class ActionLayoutChecks {
             }catch(Exception e){throw new RuntimeException(e);}});test.waitForIdleSync();
             if(((View)field("canvas").get(target)).getVisibility()==View.VISIBLE)throw new AssertionError("empty photo card is visible");checks++;
             if(((View)((View)field("actions").get(target)).getParent()).getVisibility()!=View.GONE)throw new AssertionError("empty favorites retain disabled toolbar");checks++;
-            test.runOnMainSync(()->{try{field("favoritesMode").setBoolean(target,false);field("current").setInt(target,-1);render(target);((SwipeCard)field("canvas").get(target)).animateAction("down");}catch(Exception e){throw new RuntimeException(e);}});
+            test.runOnMainSync(()->{try{
+                field("favoritesMode").setBoolean(target,false);
+                field("current").setInt(target,-1);
+                render(target);
+                View root=(View)field("root").get(target);
+                long start=SystemClock.uptimeMillis();
+                int[] events={MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP};
+                for(int i=0;i<events.length;i++){
+                    MotionEvent event=MotionEvent.obtain(start,start+100*i,events[i],
+                            root.getWidth()*.5f,root.getHeight()*(.32f+.23f*i),0);
+                    root.dispatchTouchEvent(event);
+                    event.recycle();
+                }
+            }catch(Exception e){throw new RuntimeException(e);}});
             ready[0]=false;end=SystemClock.uptimeMillis()+12000;
             while(!ready[0]&&SystemClock.uptimeMillis()<end){test.runOnMainSync(()->{try{SwipeCard card=(SwipeCard)field("canvas").get(target);ready[0]=card.getVisibility()==View.VISIBLE&&!card.isTransitioning()&&field("displayedImage").get(target)!=null;}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(40);}
             if(!ready[0])throw new AssertionError("previous photo did not return after empty state");checks++;

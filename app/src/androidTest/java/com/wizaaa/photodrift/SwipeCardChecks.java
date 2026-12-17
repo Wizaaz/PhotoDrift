@@ -71,11 +71,36 @@ final class SwipeCardChecks {
             require(Math.hypot(b[0],b[1])<.5 && swipes==0,"a touch started during loading stays inactive until the next gesture");
             horizontalSwipe(-1);
             horizontalSwipe(1);
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) checkEarlyHandoff();
             liveReturn();
             result.putString("stream", passed+" swipe checks passed\n"); code=Activity.RESULT_OK;
         } catch (Throwable error) { result.putString("stream", android.util.Log.getStackTraceString(error)); }
         finally { if (activity != null) test.runOnMainSync(() -> activity.finish()); }
         test.finish(code,result);
+    }
+
+    private void checkEarlyHandoff() throws Exception {
+        reset();
+        java.lang.reflect.Field animator = SwipeCard.class.getDeclaredField("flight");
+        animator.setAccessible(true);
+        test.runOnMainSync(() -> {
+            try {
+                card.animateAction("up");
+                android.animation.ValueAnimator flight = (android.animation.ValueAnimator) animator.get(card);
+                flight.setCurrentFraction(.48f);
+                float y = card.getTranslationY();
+                card.handOffFlight();
+                require(card.coasting() && !card.isEnabled() && swipes == 1,
+                        "early pickup makes the outgoing card passive and commits exactly once");
+                flight.setCurrentFraction(.77f);
+                require(card.getTranslationY() < y, "the original flight keeps moving");
+                flight.end();
+                require(swipes == 1 && !card.coasting() && card.getVisibility() == View.INVISIBLE,
+                        "finishing the old flight cannot commit a second action");
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
+        });
     }
 
     private void reset() { test.runOnMainSync(() -> { card.revealInPlace(); clicks=0; swipes=0; }); }

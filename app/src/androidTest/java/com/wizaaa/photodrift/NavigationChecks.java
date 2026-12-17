@@ -52,9 +52,9 @@ final class NavigationChecks {
                 } catch (Exception error) { throw new RuntimeException(error); }
             });
             test.waitForIdleSync(); SystemClock.sleep(700);
-            LinearLayout actions = (LinearLayout) field("actions").get(target);
+            LinearLayout metadata = (LinearLayout) field("metadata").get(target);
             SwipeCard card = (SwipeCard) field("canvas").get(target);
-            View original = actions.getChildAt(0);
+            View original = metadata.getChildAt(0);
             List<Long> times = new ArrayList<>();
             target.getWindow().addOnFrameMetricsAvailableListener(metrics, new android.os.Handler(android.os.Looper.getMainLooper()));
             for (int i = 0; i < 12; i++) {
@@ -67,7 +67,7 @@ final class NavigationChecks {
                 });
                 times.add(elapsed[0]); test.waitForIdleSync();
             }
-            boolean controlsReused = actions.getChildAt(0) == original;
+            boolean controlsReused = metadata.getChildAt(0) == original;
             for (int i = 0; i < 3; i++) {
                 int before = currentField.getInt(target);
                 SwipeCard activeCard = (SwipeCard) field("canvas").get(target);
@@ -83,13 +83,13 @@ final class NavigationChecks {
                 }
                 if (!done[0]) throw new AssertionError("navigation did not finish");
                 test.waitForIdleSync(); SystemClock.sleep(400);
-                if (actions.getChildAt(0) != original) controlsReused = false;
+                if (metadata.getChildAt(0) != original) controlsReused = false;
             }
             result.putString("stream", "navigation passed; entries=10000; controlsReused="+controlsReused
                     +"; render p50/p95="+percentile(times,.5)+"/"+percentile(times,.95)+"ms"
                     +"; frame p50/p95="+percentile(frames,.5)+"/"+percentile(frames,.95)+"ms"
                     +"; layout p95="+percentile(layout,.95)+"ms; samples="+frames.size()+"\n");
-            if (!controlsReused) throw new AssertionError("navigation recreated unchanged action controls");
+            if (!controlsReused) throw new AssertionError("navigation recreated the photo caption");
             resultCode = Activity.RESULT_OK;
         } catch (Throwable error) {
             result.putString("stream", android.util.Log.getStackTraceString(error));

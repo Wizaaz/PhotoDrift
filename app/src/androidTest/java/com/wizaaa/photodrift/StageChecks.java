@@ -51,6 +51,9 @@ final class StageChecks {
                 field("current").setInt(activity,0);field("favoritesMode").setBoolean(activity,false);field("trashMode").setBoolean(activity,false);render();
             }catch(Exception error){throw new RuntimeException(error);}});ready(wide);
             Instrumentation.ActivityMonitor details=test.addMonitor(PhotoViewerActivity.class.getName(),null,false);
+            checkImmersion(wide, details);
+            checkFilmstrip(wide, details);
+            checkFlip(wide, details);
             float[] point=blank(true);tap(point[0],point[1]);
             require(details.getHits()==0&&current().id==wide,"tapping blank space does not open details");
             drag(point[0],point[1],0,-dp(180));ready(tall);
@@ -127,12 +130,121 @@ final class StageChecks {
         try(OutputStream out=test.getTargetContext().getContentResolver().openOutputStream(uri)){bitmap.compress(Bitmap.CompressFormat.JPEG,90,out);}bitmap.recycle();return android.content.ContentUris.parseId(uri);
     }
     private float[] blank(boolean below)throws Exception{
-        Rect stage=bounds((View)get("deck")),card=bounds((View)get("canvas")),metadata=bounds((View)get("metadata")),footer=bounds((View)((View)get("actions")).getParent());
+        Rect stage=bounds((View)get("deck")),card=bounds((View)get("canvas")),metadata=bounds((View)get("metadata"));
+        int safeBottom = stage.bottom - (int)get("navigationInset");
         int bottom=Math.max(card.bottom,metadata.bottom);
-        if(below&&footer.top-bottom>dp(16))return new float[]{stage.centerX(),(bottom+footer.top)/2f};
+        if(below&&safeBottom-bottom>dp(16))return new float[]{stage.centerX(),(bottom+safeBottom)/2f};
         return new float[]{stage.left+dp(4),stage.centerY()};
     }
     private Rect bounds(View view){Rect rect=new Rect();test.runOnMainSync(()->view.getGlobalVisibleRect(rect));return rect;}
+
+    private void checkFlip(long id, Instrumentation.ActivityMonitor details) throws Exception {
+        View card = (View) get("canvas");
+        PhotoFlip flip = (PhotoFlip) get("flip");
+        Rect photo = bounds(card);
+        boolean pending = current().pending;
+        for (boolean turnOver : new boolean[]{true, false}) {
+            for (int i = 0; i < 2; i++) {
+                long start = SystemClock.uptimeMillis();
+                pointer(start, MotionEvent.ACTION_DOWN, photo.centerX(), photo.centerY());
+                SystemClock.sleep(35);
+                pointer(start, MotionEvent.ACTION_UP, photo.centerX(), photo.centerY());
+                SystemClock.sleep(65);
+            }
+            await(() -> flip.active() == turnOver && card.getTransitionAlpha() == (turnOver ? 0 : 1),
+                    "double tap changes photo face");
+            if (turnOver) test.runOnMainSync(() -> {
+                require(flip.getOutlineProvider() == null && flip.getChildAt(0).getZ() == 0,
+                        "flip container and paper must not project a system shadow");
+                for (View face : new View[]{card, flip.getChildAt(0)}) {
+                    android.graphics.Outline outline = new android.graphics.Outline();
+                    face.getOutlineProvider().getOutline(face, outline);
+                    require(!outline.isEmpty() && outline.getAlpha() == 0 && face.getClipToOutline(),
+                            "both faces keep their rounded clips without a moving shadow");
+                }
+            });
+            SystemClock.sleep(500);
+        }
+        require(details.getHits() == 0 && current().id == id && current().pending == pending,
+                "flipping a photo must not open the viewer or change its status");
+    }
+
+    private void checkFilmstrip(long id, Instrumentation.ActivityMonitor details) throws Exception {
+        View card = (View) get("canvas");
+        Filmstrip strip = (Filmstrip) get("filmstrip");
+        Rect bounds = bounds(card);
+        int x = bounds.centerX(), y = bounds.centerY(), span = Math.round(bounds.width() * .7f);
+        boolean pending = current().pending;
+        pinchAt(x, y, span, span * .50f);
+        await(strip::active, "pinching the photo opens the filmstrip");
+        SystemClock.sleep(300);
+        Rect frame = bounds(strip);
+        // Keep the original photo as the anchor when opening the wall, then
+        // expand from the first cell to the strip using a second pinch.
+        int wideSpan = Math.round(frame.width() * .66f);
+        pinchAt(frame.centerX(), frame.centerY(), wideSpan, wideSpan * .45f);
+        SystemClock.sleep(300);
+        Field wall = Filmstrip.class.getDeclaredField("wall");
+        wall.setAccessible(true);
+        require(strip.active() && wall.getFloat(strip) == 1, "a second pinch opens the photo wall");
+        FilmGrid grid = new FilmGrid(3, frame.width(), frame.height(), strip.getResources().getDisplayMetrics().density);
+        float f = Math.min(grid.side * .65f, wideSpan * .3f);
+        pinchAt(frame.left + grid.x(0), frame.top + grid.y(0, 0), f, f * 2);
+        SystemClock.sleep(300);
+        require(strip.active() && wall.getFloat(strip) == 0, "expanding one level returns to the strip");
+        tap(frame.centerX(), frame.centerY());
+        await(() -> !strip.active() && card.getTransitionAlpha() == 1, "filmstrip returns to the photo");
+        require(current().id == id && current().pending == pending && details.getHits() == 0,
+                "pinch and selection leave review status untouched");
+    }
+
+    private void pinchAt(float x, float y, float from, float to) {
+        long start = SystemClock.uptimeMillis();
+        pointer(start, MotionEvent.ACTION_DOWN, x - from / 2, y);
+        pair(start, MotionEvent.ACTION_POINTER_DOWN, x, y, from);
+        for (int i = 1; i <= 8; i++) {
+            SystemClock.sleep(16);
+            pair(start, MotionEvent.ACTION_MOVE, x, y, from + (to - from) * i / 8);
+        }
+        pair(start, MotionEvent.ACTION_POINTER_UP, x, y, to);
+        pointer(start, MotionEvent.ACTION_UP, x - to / 2, y);
+    }
+
+    private void pair(long start, int action, float x, float y, float span) {
+        MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[2];
+        MotionEvent.PointerCoords[] points = new MotionEvent.PointerCoords[2];
+        for (int i = 0; i < 2; i++) {
+            ids[i] = new MotionEvent.PointerProperties();
+            ids[i].id = i;
+            ids[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            points[i] = new MotionEvent.PointerCoords();
+            points[i].x = x + (i - .5f) * span;
+            points[i].y = y;
+            points[i].pressure = points[i].size = 1;
+        }
+        if (action != MotionEvent.ACTION_MOVE) action |= 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        MotionEvent event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, 2, ids, points,
+                0, 0, 1, 1, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
+        test.sendPointerSync(event);
+        event.recycle();
+    }
+
+    private void checkImmersion(long id, Instrumentation.ActivityMonitor details) throws Exception {
+        View card = (View) get("canvas"), caption = (View) get("metadata");
+        Rect rect = bounds(card);
+        int x = rect.centerX(), y = rect.centerY(), before = current().status;
+        for (int exit : new int[]{MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL}) {
+            long start = SystemClock.uptimeMillis();
+            pointer(start, MotionEvent.ACTION_DOWN, x, y);
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout());
+            await(() -> caption.getTransitionAlpha() == 0 && card.getScaleX() > 1, "immersive photo");
+            pointer(start, MotionEvent.ACTION_MOVE, x + dp(135), y);
+            pointer(start, exit, x + dp(135), y);
+            await(() -> caption.getTransitionAlpha() == 1 && card.getScaleX() == 1, "restored caption");
+            require(details.getHits() == 0 && current().id == id && current().status == before
+                    && !bool("busy") && !((SwipeCard) card).isTransitioning(), "long press must not act on the photo");
+        }
+    }
 
     private void dragPreviousFromTop(float x, float y) throws Exception {
         View front = (View) get("canvas"), preview = (View) get("backCard");

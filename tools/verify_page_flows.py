@@ -13,7 +13,7 @@ def has_photo():
 def main():
     qa.check(qa.adb('shell','getprop','ro.kernel.qemu').strip()=='1' and 'PhotoDrift_API37' in qa.adb('emu','avd','name'),'dedicated task AVD')
     qa.launch()
-    if not has_photo():qa.tap_text('上一张')
+    if not has_photo():qa.previous_photo()
     if qa.count(2)==0:qa.swipe('left')
     if qa.queued()==0:qa.swipe('right')
     recorder=subprocess.Popen([str(qa.ADB),'-s',qa.SERIAL,'shell','screenrecord','--bit-rate','2500000','--time-limit','45','/sdcard/photodrift-transitions.mp4'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

@@ -44,7 +44,7 @@ final class MotionChecks {
                 try {
                     if("motion_z0".equals(variant))clearZ(target.getWindow().getDecorView());
                     if("motion_tools_hidden".equals(variant)){
-                        ((View)field("actions").get(target)).setVisibility(View.INVISIBLE);
+                        ((View)field("actionBar").get(target)).setVisibility(View.INVISIBLE);
                         ((View)field("counter").get(target)).setVisibility(View.INVISIBLE);
                         ((View)((View)field("menuButton").get(target)).getParent()).setVisibility(View.INVISIBLE);
                         ((View)field("metadata").get(target)).setVisibility(View.INVISIBLE);

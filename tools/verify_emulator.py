@@ -84,6 +84,15 @@ def photo_name():
                 if n.get("class") == "android.widget.ImageView" and n.get("content-desc", "").startswith("memory-"))
 
 
+def previous_photo():
+    # The completion screen has no foreground card. Swipe the empty stage.
+    try:
+        bounds = photo_bounds()
+    except StopIteration:
+        bounds = tuple(map(int, re.findall(r"\d+", next(ui().iter("node")).get("bounds"))))
+    swipe("down", bounds)
+
+
 def swipe(direction, bounds=None, small=False):
     x1, y1, x2, y2 = bounds or photo_bounds()
     x, y = (x1+x2)//2, (y1+y2)//2

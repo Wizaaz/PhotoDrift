@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.view.MotionEvent;
+import android.view.View;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -50,6 +51,12 @@ final class FavoriteChecks {
             drag(0,440); ready(); require(current()==fixture,"down returns to previous photo");
             drag(-400,0); ready();
             require(current()!=fixture&&fixture.status==2&&favorite(),"left writes real IS_FAVORITE and advances without a prompt");
+            undo();
+            require(current()==fixture&&fixture.status==1&&!favorite(),"undo restores the photo and removes only the new system favorite");
+            worker.submit(()->PhotoFavorites.saveStatus(database,activity.getContentResolver(),fixture,1,true)).get(5,TimeUnit.SECONDS);
+            drag(-400,0); ready(); undo();
+            require(current()==fixture&&fixture.status==1&&favorite(),"undo keeps an existing system favorite");
+            drag(-400,0); ready();
             drag(0,440); ready(); drag(0,-440); ready();
             require(fixture.status==2&&favorite(),"browsing a favorite preserves its system flag");
             selectFixture();
@@ -73,6 +80,8 @@ final class FavoriteChecks {
             require(missingRejected&&current()==fixture&&fixture.status==1&&!favorite(),"missing media is rejected without changing another photo");
             drag(400,0); ready();
             require(SwipeDecision.queued(fixture.status)&&!favorite(),"right queues recycling without changing system favorites");
+            undo();
+            require(current()==fixture&&fixture.status==1&&!favorite(),"undo returns the queued photo without changing favorites");
             result.putString("stream",checks+" system-favorite/feed checks passed; shell-owned media; real touch input; no MANAGE_MEDIA required\n");code=Activity.RESULT_OK;
         } catch(Throwable error) { result.putString("stream",android.util.Log.getStackTraceString(error)); }
         finally {
@@ -87,6 +96,19 @@ final class FavoriteChecks {
         }
         test.finish(code,result);
     }
+    private void undo() throws Exception {
+        View button=(View)get("menuButton");
+        test.runOnMainSync(button::performClick);
+        SystemClock.sleep(500);
+        test.runOnMainSync(()->{
+            View undo=PhotoSheet.create(activity).findViewById(R.id.menu_undo);
+            require(undo!=null&&undo.isShown(),"latest decision has an undo row");
+            undo.performClick();
+        });
+        await(()->!bool("busy")&&!bool("pageChanging")&&get("lastDecision")==null,"undo finished");
+        ready();
+    }
+
     private void selectFixture() throws Exception {
         test.runOnMainSync(()->{
             try {

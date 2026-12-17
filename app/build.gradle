@@ -10,8 +10,8 @@ android {
         applicationId 'com.wizaaa.photodrift'
         minSdk 36
         targetSdk 37
-        versionCode 34
-        versionName '0.9.8'
+        versionCode 44
+        versionName '1.0'
         testInstrumentationRunner 'com.wizaaa.photodrift.ViewerTestRunner'
     }
 
@@ -22,29 +22,15 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
-        }
-        preview {
-            initWith release
+            // Retain the installed app ID and certificate for in-place upgrades.
             applicationIdSuffix '.preview'
-            matchingFallbacks = ['release']
-        }
-    }
-}
-
-androidComponents {
-    onVariants(selector().withBuildType('preview')) { variant ->
-        variant.outputs.each { output ->
-            output.versionCode.set(35)
-            output.versionName.set('0.9.9-preview.1')
+            signingConfig signingConfigs.debug
         }
     }
 }
 
 dependencies {
-    debugImplementation 'com.wizaaa.photodrift_dock:flutter_debug:1.0'
-    releaseImplementation 'com.wizaaa.photodrift_dock:flutter_release:1.0'
-    previewImplementation 'com.wizaaa.photodrift_dock:flutter_release:1.0'
+    implementation 'androidx.exifinterface:exifinterface:1.4.1'
     implementation 'androidx.dynamicanimation:dynamicanimation:1.1.0'
     testImplementation 'junit:junit:4.13.2'
 }

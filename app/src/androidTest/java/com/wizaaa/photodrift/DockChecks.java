@@ -16,7 +16,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 
-/** Pixel and layout regressions for continuous photo space and independent action buttons. */
+/** Pixel and layout regressions for continuous photo space and the transient swipe cue. */
 final class DockChecks {
     static void run(Instrumentation test){
         Activity activity=null;Bundle result=new Bundle();int code=Activity.RESULT_CANCELED;int checks=0;
@@ -33,14 +33,14 @@ final class DockChecks {
             ready[0]=false;deadline=SystemClock.uptimeMillis()+12000;
             while(!ready[0]&&SystemClock.uptimeMillis()<deadline){test.runOnMainSync(()->{try{ready[0]=field("photoAvailable").getBoolean(target);}catch(Exception e){throw new RuntimeException(e);}});SystemClock.sleep(40);}
             if(!ready[0])throw new AssertionError("photo not ready");SystemClock.sleep(400);test.waitForIdleSync();
-            ActionDock dock=(ActionDock)field("actions").get(target);SwipeCard card=(SwipeCard)field("canvas").get(target);
+            View cue=(View)field("swipeCue").get(target);SwipeCard card=(SwipeCard)field("canvas").get(target);
             View stage=(View)field("deck").get(target);android.widget.FrameLayout root=(android.widget.FrameLayout)field("root").get(target);ImageView image=(ImageView)field("image").get(target);
             File folder=new File(test.getTargetContext().getExternalFilesDir(null),"qa");if(!folder.isDirectory()&&!folder.mkdirs())throw new AssertionError("export directory");
             int[] pixel={0};Bitmap[] captured={null};int[] sample={0,0};
             test.runOnMainSync(()->{
                 Drawable original=image.getDrawable();float y=card.getTranslationY();
                 Bitmap solid=Bitmap.createBitmap(400,600,Bitmap.Config.ARGB_8888);solid.eraseColor(0xFF18D6B0);
-                image.setImageBitmap(solid);sample[0]=root.getWidth()/2;sample[1]=((View)dock.getParent()).getTop()+Math.round(4*target.getResources().getDisplayMetrics().density);
+                image.setImageBitmap(solid);sample[0]=root.getWidth()/2;sample[1]=root.getHeight()-dp(target,64);
                 card.setTranslationY(sample[1]-(stage.getTop()+card.getTop()+card.getHeight()/2f));
                 captured[0]=Bitmap.createBitmap(root.getWidth(),root.getHeight(),Bitmap.Config.ARGB_8888);root.draw(new Canvas(captured[0]));
                 pixel[0]=captured[0].getPixel(sample[0],sample[1]);image.setImageDrawable(original);card.setTranslationY(y);solid.recycle();
@@ -50,50 +50,60 @@ final class DockChecks {
             ImageView nextImage=(ImageView)field("backImage").get(target);
             View preview=(View)field("backCard").get(target);
             Drawable stacked=preview.getVisibility()==View.VISIBLE?nextImage.getDrawable():null;
+            if(((View)field("actionBar").get(target)).getVisibility()!=View.GONE || field("actions").get(target)!=null)
+                throw new AssertionError("review reserves space for a toolbar");
+            checks++;
+            if(visiblePixels(test,cue)!=0)throw new AssertionError("cue visible before drag");
+            checks++;
+            View metadata = (View)field("metadata").get(target);
             long start=SystemClock.uptimeMillis();
-            test.runOnMainSync(()->{MotionEvent down=MotionEvent.obtain(start,start,MotionEvent.ACTION_DOWN,200,300,0);card.onTouchEvent(down);down.recycle();MotionEvent move=MotionEvent.obtain(start,start+100,MotionEvent.ACTION_MOVE,520,300,0);card.onTouchEvent(move);move.recycle();});
+            pointer(test,card,start,MotionEvent.ACTION_DOWN,0);
+            pointer(test,card,start,MotionEvent.ACTION_MOVE,dp(target,18));
+            int early=visiblePixels(test,cue);
+            if(early==0)throw new AssertionError("missing progress ring");
+            checks++;
+            pointer(test,card,start,MotionEvent.ACTION_MOVE,dp(target,140));
+            SystemClock.sleep(330);
             if(stacked!=null && (preview.getVisibility()!=View.VISIBLE || nextImage.getDrawable()!=stacked))
-                throw new AssertionError("horizontal decision replaced the next photo already behind the active one");
+                throw new AssertionError("horizontal decision replaced the next photo");
             checks++;
-            test.runOnMainSync(()->{MotionEvent cancel=MotionEvent.obtain(start,start+150,MotionEvent.ACTION_CANCEL,520,300,0);card.onTouchEvent(cancel);cancel.recycle();});SystemClock.sleep(600);
-            test.runOnMainSync(()->{for(int i=0;i<dock.getChildCount();i++)dock.getChildAt(i).setEnabled(true);});
-            int firstWidth=dock.getChildAt(0).getWidth();
-            for(int i=1;i<dock.getChildCount();i++){
-                if(Math.abs(dock.getChildAt(i).getWidth()-firstWidth)>1)throw new AssertionError("review actions are not evenly spaced");
-            }
+            if(visiblePixels(test,cue)<=early)throw new AssertionError("cue failed to expand");
             checks++;
-            if (!dock.review || ((View)field("nativeDockSurface").get(target)).getAlpha() != 0)
-                throw new AssertionError("review buttons share a navigation surface");
+            if(metadata.getAlpha()>.01f)throw new AssertionError("caption visible during swipe");
             checks++;
-            Bitmap idle=capture(test,dock);PhotoActionButton recycle=null,favorite=null;
-            for(int i=0;i<dock.getChildCount();i++){PhotoActionButton item=(PhotoActionButton)dock.getChildAt(i);if(item.direction.equals("right"))recycle=item;if(item.direction.equals("left"))favorite=item;}
-            if(recycle==null||favorite==null)throw new AssertionError("decision actions missing");
-            int cx=recycle.getLeft()+recycle.getWidth()/2,cy=recycle.getTop()+recycle.getHeight()/2,edge=dp(target,19);
-            test.runOnMainSync(()->dock.feedback("right",.2f));SystemClock.sleep(350);
-            Bitmap low=capture(test,dock);
-            test.runOnMainSync(()->dock.feedback("right",1));SystemClock.sleep(500);Bitmap active=capture(test,dock);
-            if(distance(idle.getPixel(cx+edge,cy),active.getPixel(cx+edge,cy))<40)throw new AssertionError("selected slot did not gain its semantic surface");checks++;
-            int partial = distance(idle.getPixel(cx+edge,cy), low.getPixel(cx+edge,cy));
-            if(partial < 8 || partial >= distance(idle.getPixel(cx+edge,cy),active.getPixel(cx+edge,cy)))
-                throw new AssertionError("feedback did not follow drag progress");
-            low.recycle();checks++;
-            int fx=favorite.getLeft()+favorite.getWidth()/2,fy=favorite.getTop()+favorite.getHeight()/2;
-            if(distance(idle.getPixel(fx+edge,fy),active.getPixel(fx+edge,fy))>18)throw new AssertionError("selection changed an unrelated slot");checks++;
-            try(FileOutputStream out=new FileOutputStream(new File(folder,"continuous-dock-feedback.png"))){active.compress(Bitmap.CompressFormat.PNG,100,out);}active.recycle();
-            test.runOnMainSync(()->dock.feedback("right",0));SystemClock.sleep(650);Bitmap settled=capture(test,dock);
-            if(distance(idle.getPixel(cx+edge,cy),settled.getPixel(cx+edge,cy))>18)throw new AssertionError("cancel leaves a selected surface behind");checks++;idle.recycle();settled.recycle();
-            int[] layouts={0};android.view.ViewTreeObserver.OnGlobalLayoutListener observer=()->layouts[0]++;
-            test.runOnMainSync(()->dock.getRootView().getViewTreeObserver().addOnGlobalLayoutListener(observer));
-            for(String direction:new String[]{"right","left","up","down"}){test.runOnMainSync(()->dock.feedback(direction,1));SystemClock.sleep(90);}
-            test.runOnMainSync(()->dock.feedback("",0));SystemClock.sleep(650);test.runOnMainSync(()->dock.getRootView().getViewTreeObserver().removeOnGlobalLayoutListener(observer));
-            if(layouts[0]!=0)throw new AssertionError("contour feedback causes layout traversal");checks++;
-            result.putString("stream",checks+" dock/surface checks passed; isolated semantic selection; continuous corners; cancellation; zero feedback layouts; photo crosses footer\n");code=Activity.RESULT_OK;
+            Bitmap active=capture(test,cue);
+            try(FileOutputStream out=new FileOutputStream(new File(folder,"swipe-feedback.png"))){active.compress(Bitmap.CompressFormat.PNG,100,out);}
+            active.recycle();
+            pointer(test,card,start,MotionEvent.ACTION_CANCEL,dp(target,140));
+            SystemClock.sleep(700);
+            if(visiblePixels(test,cue)!=0 || metadata.getAlpha()<.99f)throw new AssertionError("cancel left swipe feedback visible");
+            checks++;
+            if(!card.isShown() || image.getDrawable()==null || card.isTransitioning())throw new AssertionError("cancel lost active card");
+            checks++;
+            result.putString("stream",checks+" gesture/surface checks passed; unobstructed stage; transient cue; cancellation\n");code=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("stream",android.util.Log.getStackTraceString(error));}
         finally{if(activity!=null){Activity target=activity;test.runOnMainSync(target::finish);}}
         test.finish(code,result);
     }
     private static Field field(String name)throws Exception{Field field=MainActivity.class.getDeclaredField(name);field.setAccessible(true);return field;}
     private static int dp(Activity activity,float value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
-    private static int distance(int a,int b){return Math.abs(Color.red(a)-Color.red(b))+Math.abs(Color.green(a)-Color.green(b))+Math.abs(Color.blue(a)-Color.blue(b));}
+    private static void pointer(Instrumentation test, View card, long start, int action, int dx) {
+        test.runOnMainSync(() -> {
+            MotionEvent event = MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,200+dx,300,0);
+            card.onTouchEvent(event);
+            event.recycle();
+        });
+    }
+    private static int visiblePixels(Instrumentation test,View cue) {
+        Bitmap bitmap = capture(test,cue);
+        int[] row = new int[bitmap.getWidth()];
+        int count = 0;
+        for(int y=0;y<bitmap.getHeight();y+=3) {
+            bitmap.getPixels(row,0,row.length,0,y,row.length,1);
+            for(int x=0;x<row.length;x+=3) if(Color.alpha(row[x])>8)count++;
+        }
+        bitmap.recycle();
+        return count;
+    }
     private static Bitmap capture(Instrumentation test,View view){Bitmap[] image={null};test.runOnMainSync(()->{image[0]=Bitmap.createBitmap(view.getWidth(),view.getHeight(),Bitmap.Config.ARGB_8888);view.draw(new Canvas(image[0]));});return image[0];}
 }

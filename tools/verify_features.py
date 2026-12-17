@@ -24,7 +24,7 @@ def choose_unused(used):
         if name:
             qa.swipe("down")
         else:
-            qa.tap_text("上一张")
+            qa.previous_photo()
     raise AssertionError("not enough remaining test photos")
 
 

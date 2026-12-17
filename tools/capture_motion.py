@@ -2,7 +2,7 @@
 import subprocess
 import time
 import re
-from verify_emulator import adb, ADB, SERIAL, OUT, ui, photo_bounds, launch, screenshot, tap_text
+from verify_emulator import adb, ADB, SERIAL, OUT, ui, photo_bounds, launch, screenshot, tap_text, previous_photo, photo_name
 
 assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
 assert "PhotoDrift_API37" in adb("emu", "avd", "name")
@@ -10,15 +10,12 @@ launch()
 try:
     photo_bounds()
 except StopIteration:
-    tap_text("上一张")
+    previous_photo()
 for _ in range(20):
-    nodes = list(ui().iter("node"))
-    previous = next((n for n in nodes if n.get("content-desc") == "上一张" and n.get("enabled") == "true"), None)
-    if previous is None:
+    before = photo_name()
+    previous_photo()
+    if photo_name() == before:
         break
-    a, b, c, d = map(int, re.findall(r"\d+", previous.get("bounds")))
-    adb("shell", "input", "tap", str((a+c)//2), str((b+d)//2))
-    time.sleep(.65)
 
 recorder = subprocess.Popen([str(ADB), "-s", SERIAL, "shell", "screenrecord", "--time-limit", "25", "/sdcard/photodrift-polished.mp4"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

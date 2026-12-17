@@ -18,9 +18,16 @@ final class PhotoFavorites {
         }
     }
 
-    static void saveStatus(PhotoDatabase database, ContentResolver resolver, Photo photo, int status,
-                           Boolean favorite) {
-        if (favorite == null) { database.setStatus(photo.id, status); return; }
+    // Only report a system change we actually made. A pre-existing favorite
+    // must survive an undo, even when the local collection didn't contain it.
+    static boolean saveStatus(PhotoDatabase database, ContentResolver resolver, Photo photo, int status,
+                              Boolean favorite) {
+        return saveStatus(database, resolver, photo, status, status == 0, favorite);
+    }
+
+    static boolean saveStatus(PhotoDatabase database, ContentResolver resolver, Photo photo, int status,
+                              boolean pending, Boolean favorite) {
+        if (favorite == null) { database.setStatus(photo.id, status, pending); return false; }
         synchronized (database) {
             boolean previous = isFavorite(resolver, photo.uri());
             boolean attempted = false;
@@ -28,7 +35,7 @@ final class PhotoFavorites {
             db.beginTransaction();
             try {
                 try {
-                    database.setStatus(photo.id, status);
+                    database.setStatus(photo.id, status, pending);
                     if (previous != favorite) {
                         attempted = true;
                         mark(resolver, photo.uri(), favorite);
@@ -46,6 +53,7 @@ final class PhotoFavorites {
                 }
                 throw error;
             }
+            return attempted;
         }
     }
 

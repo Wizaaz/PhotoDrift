@@ -1,7 +1,7 @@
 """Visual checks for system theme, photo proportions, large text and landscape on the task AVD."""
 import re
 import time
-from verify_emulator import adb, ui, launch, screenshot, photo_bounds, tap_text
+from verify_emulator import adb, ui, launch, screenshot, photo_bounds, tap_text, previous_photo, photo_name
 
 assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
 assert "PhotoDrift_API37" in adb("emu", "avd", "name")
@@ -21,10 +21,10 @@ try:
         x1,y1,x2,y2=photo_bounds()
         if (x2-x1)/(y2-y1)<.85:
             break
-        nodes=list(ui().iter("node"))
-        if not any(n.get("content-desc")=="上一张" and n.get("enabled")=="true" for n in nodes):
+        before=photo_name()
+        previous_photo()
+        if photo_name()==before:
             break
-        tap_text("上一张")
     capture("design-light")
     adb("shell","cmd","uimode","night","yes")
     capture("design-dark")
@@ -35,7 +35,7 @@ try:
     adb("shell","settings","put","system","font_scale","2.0")
     capture("design-large-text")
     nodes=list(ui().iter("node"))
-    for caption in ("待回收","收藏","下一张"):
+    for caption in ("更多","查看照片配色"):
         button=next(n for n in nodes if n.get("content-desc")==caption)
         a,b,c,d=map(int,re.findall(r"\d+",button.get("bounds")))
         assert c-a>=126 and d-b>=126, "action target is smaller than 48dp"

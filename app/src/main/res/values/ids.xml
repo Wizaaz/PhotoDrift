@@ -9,4 +9,5 @@
     <item name="open_overview" type="id" />
     <item name="menu_favorites" type="id" />
     <item name="menu_trash" type="id" />
+    <item name="menu_undo" type="id" />
 </resources>

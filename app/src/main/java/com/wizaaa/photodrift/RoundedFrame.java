@@ -17,6 +17,10 @@ class RoundedFrame extends FrameLayout {
     RoundedFrame(Context context) { this(context, ContinuousCorner.XL); }
 
     RoundedFrame(Context context, float radiusDp) {
+        this(context, radiusDp, true);
+    }
+
+    RoundedFrame(Context context, float radiusDp, boolean castShadow) {
         super(context);
         density = getResources().getDisplayMetrics().density;
         radius = radiusDp;
@@ -24,7 +28,10 @@ class RoundedFrame extends FrameLayout {
         setClipToOutline(true);
         setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {
-                if(view.getWidth()==0||view.getHeight()==0)outline.setEmpty();else outline.setPath(clip);
+                if (view.getWidth() == 0 || view.getHeight() == 0) outline.setEmpty();
+                else outline.setPath(clip);
+                // Z still orders the deck. Keep its clipping path without a projected HWUI shadow.
+                if (!castShadow) outline.setAlpha(0);
             }
         });
     }

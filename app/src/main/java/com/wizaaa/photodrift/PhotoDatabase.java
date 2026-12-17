@@ -67,10 +67,14 @@ final class PhotoDatabase extends SQLiteOpenHelper {
         });
     }
 
-    synchronized void setStatus(long id, int status) {
+    void setStatus(long id, int status) {
+        setStatus(id, status, status == 0);
+    }
+
+    synchronized void setStatus(long id, int status, boolean pending) {
         ContentValues values = new ContentValues();
         values.put("status", status);
-        values.put("review_pending",status==0?1:0);
+        values.put("review_pending",pending?1:0);
         getWritableDatabase().update("photos", values, "media_id=?", new String[]{Long.toString(id)});
     }
 
