@@ -2,6 +2,7 @@ package com.wizaaa.photodrift;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -14,6 +15,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Size;
+import androidx.exifinterface.media.ExifInterface;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -26,6 +28,7 @@ final class PreviewChecks {
     static void run(Instrumentation test) {
         Bundle result=new Bundle(); int code=Activity.RESULT_CANCELED; Uri fixture=null; Activity activity=null;
         try {
+            checkStreamRecovery(test);
             Bitmap source=Bitmap.createBitmap(1800,2400,Bitmap.Config.ARGB_8888);
             Canvas painter=new Canvas(source);Paint ink=new Paint();
             for(int x=0;x<1800;x+=6){ink.setColor((x/6)%2==0?Color.BLACK:Color.WHITE);painter.drawRect(x,0,x+6,2400,ink);}
@@ -38,8 +41,8 @@ final class PreviewChecks {
             if(fixture==null)throw new AssertionError("fixture insert failed");
             try(OutputStream out=test.getTargetContext().getContentResolver().openOutputStream(fixture)){source.compress(Bitmap.CompressFormat.PNG,100,out);}
             source.recycle();
-            Bitmap decoded=PhotoPreview.decode(test.getTargetContext().getContentResolver(),fixture,new Size(1080,1440));
-            if(decoded.getWidth()!=1080||decoded.getHeight()!=1440)throw new AssertionError("preview is not screen-sized");
+            Bitmap decoded=PhotoPreview.load(test.getTargetContext().getContentResolver(),fixture,new Size(1080,1440));
+            if(decoded==null||decoded.getWidth()!=1080||decoded.getHeight()!=1440)throw new AssertionError("preview is not screen-sized");
             double contrast=0;int samples=0;
             for(int x=1;x<decoded.getWidth();x++){contrast+=Math.abs(Color.red(decoded.getPixel(x,900))-Color.red(decoded.getPixel(x-1,900)));samples++;}
             if(contrast/samples<55)throw new AssertionError("fine source detail was lost: "+contrast/samples);
@@ -70,5 +73,40 @@ final class PreviewChecks {
         finally{if(activity!=null){Activity target=activity;test.runOnMainSync(target::finish);}if(fixture!=null)test.getTargetContext().getContentResolver().delete(fixture,null,null);}
         test.finish(code,result);
     }
+
+    private static void checkStreamRecovery(Instrumentation test) throws Exception {
+        ContentResolver resolver = test.getTargetContext().getContentResolver();
+        File file = File.createTempFile("preview", ".jpg", test.getTargetContext().getCacheDir());
+        Uri uri = Uri.fromFile(file);
+        Size viewport = new Size(100, 200);
+        try {
+            if (PhotoPreview.load(resolver, uri, viewport) != null)
+                throw new AssertionError("empty source returned a preview");
+
+            Bitmap source = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(source);
+            canvas.drawColor(Color.BLUE);
+            Paint red = new Paint();
+            red.setColor(Color.RED);
+            canvas.drawRect(0, 0, 200, 100, red);
+            try (OutputStream out = new FileOutputStream(file)) {
+                source.compress(Bitmap.CompressFormat.JPEG, 95, out);
+            } finally {
+                source.recycle();
+            }
+            ExifInterface exif = new ExifInterface(file);
+            exif.setAttribute(ExifInterface.TAG_ORIENTATION, String.valueOf(ExifInterface.ORIENTATION_TRANSPOSE));
+            exif.saveAttributes();
+            Bitmap preview = PhotoPreview.decodeStream(resolver, uri, viewport);
+            if (preview == null || preview.getWidth() != 100 || preview.getHeight() != 200)
+                throw new AssertionError("stream fallback did not sample for oriented dimensions");
+            if (Color.red(preview.getPixel(25, 50)) < 200 || Color.blue(preview.getPixel(75, 50)) < 200)
+                throw new AssertionError("stream fallback lost EXIF rotation or mirroring");
+            preview.recycle();
+        } finally {
+            file.delete();
+        }
+    }
+
     private static Field field(String name)throws Exception{Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f;}
 }
