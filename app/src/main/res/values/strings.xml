@@ -1,6 +1,14 @@
 <resources>
     <string name="app_name">拾光整理</string>
     <string name="review_complete">本轮已整理完成</string>
+    <string name="reading_photo">正在读取照片…</string>
+    <string name="photo_unreadable">无法读取照片</string>
+    <string name="photo_timeout">读取照片超时</string>
+    <string name="photo_skipped">已暂时跳过 %1$d 张照片</string>
+    <string name="retry_photo">重试</string>
+    <string name="skip_photo">暂时跳过</string>
+    <string name="next_photo">下一张</string>
+    <string name="return_to_review">返回整理</string>
     <string name="review_counts">收藏 %1$d 张\u2002 · \u2002待回收 %2$d 张</string>
     <string name="date_range_field">%1$s\n%2$s</string>
 </resources>
