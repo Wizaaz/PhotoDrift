@@ -25,6 +25,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.window.OnBackInvokedDispatcher;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ImageButton;
@@ -35,8 +36,13 @@ import android.widget.Toast;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -45,6 +51,7 @@ public final class MainActivity extends Activity {
     private static final int TRASH_REQUEST = 12;
     private static final int OVERVIEW_REQUEST = 13;
     private static final int PICK_REQUEST = 14;
+    private static final long READ_TIMEOUT_MS = 12_000;
     private static final int STACK_PEEK_DP = 8;
     private static final int PHOTO_CAPTION_GAP_DP = STACK_PEEK_DP + 16;
     private static final Typeface COUNT_HEAVY = Typeface.create(Typeface.DEFAULT, 900, false);
@@ -56,6 +63,8 @@ public final class MainActivity extends Activity {
     private final SimpleDateFormat photoDate = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA);
     private final List<Photo> photos = new ArrayList<>();
     private final ReviewHistory reviewHistory = new ReviewHistory();
+    // Only for this scan. An unreadable photo stays pending in the database.
+    private final Set<Long> skipped = new HashSet<>();
     private PhotoSummary photoSummary;
     private String reviewAlbumId,reviewAlbumName;
     private int scopeTotal,scopeReviewed;
@@ -101,9 +110,11 @@ public final class MainActivity extends Activity {
     private final LruCache<Long, Bitmap> thumbnails = new LruCache<>((int) Math.min(48L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 6)) {
         @Override protected int sizeOf(Long key, Bitmap bitmap) { return bitmap.getAllocationByteCount(); }
     };
-    private final java.util.Set<Long> prefetching = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Map<Photo, CompletableFuture<Bitmap>> imageLoads = new HashMap<>();
     private RollingDate detail;
     private TextView counter, albumDetail, emptyMessage;
+    private LinearLayout emptyState, readActions;
+    private Button skipPhoto;
     private HeaderIconButton menuButton;
     private LinearLayout libraryTools;
     private ImageButton backButton, overviewButton;
@@ -111,6 +122,15 @@ public final class MainActivity extends Activity {
     private int current = -1;
     private int favoriteIndex = 0;
     private int imageGeneration = 0;
+    private final Runnable showLoading = () -> {
+        emptyMessage.setText(R.string.reading_photo);
+        emptyMessage.setVisibility(View.VISIBLE);
+    };
+    private final Runnable readTimeout = () -> {
+        // A stalled provider must not hold a swipe open. Ignore its late result.
+        displayPhoto(null, false, ++imageGeneration);
+        emptyMessage.setText(R.string.photo_timeout);
+    };
     private boolean favoritesMode = false;
     private boolean trashMode = false;
     private int trashIndex = 0;
@@ -320,6 +340,8 @@ public final class MainActivity extends Activity {
 
         for(ActionRow row:actionRows.values())row.dock.animate().setListener(null).cancel();
         cancelPageChange();
+        deck.removeCallbacks(showLoading);
+        deck.removeCallbacks(readTimeout);
         imageGeneration++;
         worker.execute(database::close);
         worker.shutdown();
@@ -444,8 +466,31 @@ public final class MainActivity extends Activity {
         canvas = createCard(true);
         image = (ImageView) canvas.getChildAt(0);
         image.setContentDescription("当前照片");
-        emptyMessage=label("",17,MUTED,false);emptyMessage.setGravity(Gravity.CENTER);emptyMessage.setPadding(dp(32),0,dp(32),0);
-        emptyMessage.setTranslationZ(dp(2));deck.addView(emptyMessage,new FrameLayout.LayoutParams(-1,-1));
+        emptyState = new LinearLayout(this);
+        emptyState.setOrientation(LinearLayout.VERTICAL);
+        emptyState.setGravity(Gravity.CENTER);
+        emptyState.setTranslationZ(dp(2));
+        deck.addView(emptyState, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        emptyMessage = label("", 17, MUTED, false);
+        emptyMessage.setGravity(Gravity.CENTER);
+        emptyMessage.setPadding(dp(24), 0, dp(24), 0);
+        emptyMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        emptyState.addView(emptyMessage);
+        readActions = new LinearLayout(this);
+        readActions.setGravity(Gravity.CENTER);
+        readActions.setPadding(0, dp(18), 0, 0);
+        readActions.setVisibility(View.GONE);
+        emptyState.addView(readActions);
+        Button retry = recoveryButton(R.id.retry_photo, SURFACE, WHITE);
+        retry.setText(R.string.retry_photo);
+        retry.setOnClickListener(v -> retryRead());
+        skipPhoto = recoveryButton(R.id.skip_photo, AppAppearance.surface(this), AppAppearance.onSurface(this));
+        skipPhoto.setOnClickListener(v -> {
+            if (!canRecover() || !readFailed()) return;
+            if (favoritesMode && nextPreview == null) toggleFavorites();
+            else if (trashMode && nextPreview == null) toggleTrash();
+            else swipe("up");
+        });
         completion = new ReviewFinish(this);
         completion.setTranslationZ(dp(2));
         deck.addView(completion,new FrameLayout.LayoutParams(-1,dp(300),Gravity.TOP));
@@ -465,12 +510,19 @@ public final class MainActivity extends Activity {
         spareCard.addOnLayoutChangeListener(relight);
         SwipeCard.Listener gestures = new SwipeCard.Listener() {
             @Override public boolean canSwipe(String direction) {
+                if (busy || pageChanging || pendingTrashIds.length != 0) return false;
+                if (readFailed()) {
+                    if ("down".equals(direction)) return previousAvailable;
+                    return "up".equals(direction) && (!(favoritesMode || trashMode) || nextPreview != null);
+                }
                 if (!favoritesMode && !trashMode && "down".equals(direction) && !previousAvailable) return false;
                 if (trashMode && "right".equals(direction)) return false;
-                return !busy && !pageChanging && pendingTrashIds.length == 0 && (photoAvailable
-                        || (!favoritesMode && !trashMode && currentPhoto()==null && !photos.isEmpty() && "down".equals(direction)));
+                return photoAvailable
+                        || (!favoritesMode && !trashMode && currentPhoto()==null && !photos.isEmpty() && "down".equals(direction));
             }
             @Override public String caption(String direction) {
+                if (readFailed() && !favoritesMode && !trashMode && "up".equals(direction))
+                    return getString(R.string.skip_photo);
                 if (trashMode) return "left".equals(direction) ? "收藏" : "right".equals(direction) ? "待回收" : "up".equals(direction) ? "下一张" : "上一张";
                 if (favoritesMode) return "right".equals(direction) ? "待回收" :
                         "left".equals(direction) ? "已收藏" : "up".equals(direction) ? "下一张" : "上一张";
@@ -612,6 +664,22 @@ public final class MainActivity extends Activity {
         root.addView(flip, new FrameLayout.LayoutParams(-1, -1));
     }
 
+    private Button recoveryButton(int id, int fill, int ink) {
+        Button button = new Button(this);
+        button.setId(id);
+        button.setTextColor(ink);
+        button.setTextSize(15);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(20), 0, dp(20), 0);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf((ink & 0xffffff) | 0x22000000),
+                shape(fill, ContinuousCorner.FULL), shape(Color.WHITE, ContinuousCorner.FULL)));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.setMarginStart(dp(5));
+        params.setMarginEnd(dp(5));
+        readActions.addView(button, params);
+        return button;
+    }
+
     private HeaderIconButton iconButton(int icon, String caption, int tint, int background, int size) {
         HeaderIconButton button = new HeaderIconButton(this);
         button.setImageResource(icon);
@@ -713,7 +781,8 @@ public final class MainActivity extends Activity {
     }
 
     private void updateActionBar() {
-        boolean show = actions != null && !sheetVisible && (activeActionKey == 4 || currentPhoto() != null);
+        boolean show = actions != null && !sheetVisible && !readFailed()
+                && (activeActionKey == 4 || currentPhoto() != null);
         if (show == showActions) return;
         showActions = show;
         actionBar.animate().cancel();
@@ -825,6 +894,7 @@ public final class MainActivity extends Activity {
     private void showPermission() {
         lastDecision = null;
         reviewHistory.clear();
+        skipped.clear();
         thumbnails.evictAll();
         palettes.evictAll();
         photos.clear(); current = -1; favoritesMode = false; trashMode = false;
@@ -865,10 +935,9 @@ public final class MainActivity extends Activity {
         if (busy || pendingTrashIds.length != 0 || canvas.isTransitioning()) return;
         lastDecision = null;
         busy = true;
-        if (!photoAvailable && !pageChanging) {
+        if (!photoAvailable && !pageChanging && readActions.getVisibility() != View.VISIBLE) {
             completion.hide();
-            emptyMessage.setVisibility(View.VISIBLE);
-            emptyMessage.setText("正在读取照片…");
+            showLoading.run();
         }
         worker.execute(() -> {
             List<Photo> found = new ArrayList<>();
@@ -902,11 +971,12 @@ public final class MainActivity extends Activity {
                 busy = false;
                 if (finalError != null) {
                     presentation.showHeader();
-                    emptyMessage.setText(finalError);
+                    if (readActions.getVisibility() != View.VISIBLE) emptyMessage.setText(finalError);
                     Toast.makeText(this, finalError, Toast.LENGTH_LONG).show();
                     return;
                 }
                 long previousId = currentPhoto() == null ? -1 : currentPhoto().id;
+                skipped.clear();
                 photos.clear(); photos.addAll(found);
                 invalidatePhotoSummary();
                 long savedId = getPreferences(MODE_PRIVATE).getLong("current_photo", previousId);
@@ -934,7 +1004,7 @@ public final class MainActivity extends Activity {
         for (int step = 1; step <= photos.size()-(after>=0?1:0); step++) {
             int i = (after + step) % photos.size();
             Photo photo=photos.get(i);
-            if (inReviewScope(photo)&&photo.pending&&photo.status!=3&&!SwipeDecision.queued(photo.status)) return i;
+            if (photo.pending && reviewable(photo)) return i;
         }
         return -1;
     }
@@ -951,7 +1021,8 @@ public final class MainActivity extends Activity {
     }
 
     private boolean reviewable(Photo photo) {
-        return inReviewScope(photo)&&photo.status!=3&&!SwipeDecision.queued(photo.status);
+        return inReviewScope(photo) && photo.status != 3 && !SwipeDecision.queued(photo.status)
+                && !skipped.contains(photo.id);
     }
 
     private int previousReview() {
@@ -965,6 +1036,27 @@ public final class MainActivity extends Activity {
     private void advanceReview() {
         current=nextReview(current);
         reviewHistory.forwardTo(current<0?ReviewHistory.END:photos.get(current).id);
+    }
+
+    private boolean readFailed() {
+        return readActions.getVisibility() == View.VISIBLE && currentPhoto() != null;
+    }
+
+    private boolean canRecover() {
+        return readActions.getVisibility() == View.VISIBLE && !busy && !pageChanging
+                && !canvas.isTransitioning() && !canvas.isDragging() && pendingTrashIds.length == 0;
+    }
+
+    private void retryRead() {
+        if (!canRecover()) return;
+        if (!hasAccess()) { requestAccess(); return; }
+        if (currentPhoto() == null) {
+            // Retry the remaining pending photos in their original review order.
+            skipped.clear();
+            reviewHistory.clear();
+            current = nextPending(-1);
+        }
+        render();
     }
 
     private void preparePreviews() {
@@ -1211,32 +1303,33 @@ public final class MainActivity extends Activity {
         synchronized (photo) {
             Bitmap cached = thumbnails.get(photo.id);
             if (cached != null) return cached;
-            try {
-                Bitmap decoded;
-                try { decoded = PhotoPreview.decode(getContentResolver(), photo.uri(), thumbnailSize); }
-                catch (Exception | OutOfMemoryError error) {
-                    decoded = getContentResolver().loadThumbnail(photo.uri(), thumbnailSize, null);
-                    decoded.prepareToDraw();
-                }
-                int[] colors = PhotoPalette.sample(decoded);
-                if (colors != null) palettes.put(photo.id, colors);
-                thumbnails.put(photo.id, decoded);
-                return decoded;
-            } catch (Exception | OutOfMemoryError ignored) { return null; }
+            Bitmap decoded = PhotoPreview.load(getContentResolver(), photo.uri(), thumbnailSize);
+            if (decoded == null) return null;
+            int[] colors = PhotoPalette.sample(decoded);
+            if (colors != null) palettes.put(photo.id, colors);
+            else palettes.remove(photo.id);
+            thumbnails.put(photo.id, decoded);
+            return decoded;
         }
     }
 
+    // Main thread only. Joining a slow prefetch must leave the second decoder free
+    // for the next photo if this one times out.
+    private CompletableFuture<Bitmap> loadPreview(Photo photo) {
+        CompletableFuture<Bitmap> pending = imageLoads.get(photo);
+        if (pending != null && !pending.isDone()) return pending;
+        CompletableFuture<Bitmap> load = CompletableFuture.supplyAsync(() -> thumbnail(photo), images);
+        imageLoads.put(photo, load);
+        load.whenComplete((bitmap, error) -> runOnUiThread(() -> imageLoads.remove(photo, load)));
+        return load;
+    }
+
     private void prefetch(Photo target) {
-        if (target == null || thumbnails.get(target.id) != null || !prefetching.add(target.id)) return;
-        images.execute(() -> {
-            thumbnail(target);
-            prefetching.remove(target.id);
-            runOnUiThread(() -> {
-                Photo desired = previewPhoto(dragDirection);
-                if (!isDestroyed() && desired != null && desired.id == target.id)
-                    updateBackdrop(dragDirection, dragProgress);
-            });
-        });
+        if (target == null || thumbnails.get(target.id) != null || imageLoads.containsKey(target)) return;
+        loadPreview(target).thenRun(() -> runOnUiThread(() -> {
+            if (!isDestroyed() && previewPhoto(dragDirection) == target)
+                updateBackdrop(dragDirection, dragProgress);
+        }));
     }
 
     private void displayPhoto(Bitmap bitmap, boolean entering, int generation) {
@@ -1289,8 +1382,18 @@ public final class MainActivity extends Activity {
         fitCard(canvas, bitmap);
         if (bitmap != null) {image.setImageBitmap(bitmap);canvas.setVisibility(View.VISIBLE);}
         else {
-            image.setVisibility(View.GONE); emptyMessage.setVisibility(View.VISIBLE);
-            emptyMessage.setText("无法读取照片");
+            image.setImageDrawable(null);
+            image.setVisibility(View.GONE);
+            canvas.setVisibility(View.INVISIBLE);
+            emptyMessage.setVisibility(View.VISIBLE);
+            emptyMessage.setText(R.string.photo_unreadable);
+            skipPhoto.setText(!favoritesMode && !trashMode ? R.string.skip_photo
+                    : nextPreview == null ? R.string.return_to_review : R.string.next_photo);
+            skipPhoto.setVisibility(View.VISIBLE);
+            readActions.setVisibility(View.VISIBLE);
+            if (metadata.getParent() != deck) metadata.setVisibility(View.INVISIBLE);
+            updateActionFeedback("", 0);
+            updateActionBar();
         }
         canvas.revealInPlace();
         photoAvailable=bitmap!=null;
@@ -1407,9 +1510,12 @@ public final class MainActivity extends Activity {
     }
 
     private void render() {
+        deck.removeCallbacks(showLoading);
+        deck.removeCallbacks(readTimeout);
         flip.finish();
         canvas.cancelHold();
         presentation.finish();
+        readActions.setVisibility(View.GONE);
         if(!favoritesMode&&!trashMode)
             reviewHistory.show(current>=0&&current<photos.size()?photos.get(current).id:ReviewHistory.END);
         photoAvailable = false;
@@ -1468,7 +1574,12 @@ public final class MainActivity extends Activity {
             fitCard(canvas, null);
             image.setVisibility(View.GONE);
             palette.bind(null);
-            if (reviewing && scopeTotal > 0 && done == scopeTotal) {
+            if (reviewing && !skipped.isEmpty()) {
+                emptyMessage.setVisibility(View.VISIBLE);
+                emptyMessage.setText(getString(R.string.photo_skipped, skipped.size()));
+                skipPhoto.setVisibility(View.GONE);
+                readActions.setVisibility(View.VISIBLE);
+            } else if (reviewing && scopeTotal > 0 && done == scopeTotal) {
                 emptyMessage.setVisibility(View.GONE);
                 showCompletion();
             } else {
@@ -1509,13 +1620,15 @@ public final class MainActivity extends Activity {
                 }
                 canvas.setVisibility(View.INVISIBLE);
             }
-            images.execute(() -> {
-            Bitmap result = thumbnail(photo);
-            runOnUiThread(() -> {
+            if (!pageChanging) deck.postDelayed(showLoading, 500);
+            deck.postDelayed(readTimeout, READ_TIMEOUT_MS);
+            loadPreview(photo).whenComplete((result, error) -> runOnUiThread(() -> {
                 if (isDestroyed() || generation != imageGeneration) return;
+                deck.removeCallbacks(showLoading);
+                deck.removeCallbacks(readTimeout);
+                emptyMessage.setVisibility(View.GONE);
                 displayPhoto(result, entering, generation);
-            });
-            });
+            }));
         }
         prefetch(nextPreview);
         prefetch(previousPreview);
@@ -1561,6 +1674,14 @@ public final class MainActivity extends Activity {
         }
         if (busy) return;
         updateActionFeedback("", 0);
+        if (readFailed() && !favoritesMode && !trashMode && "up".equals(direction)) {
+            lastDecision = null;
+            Photo photo = currentPhoto();
+            if (photo.pending) skipped.add(photo.id);
+            advanceReview();
+            render();
+            return;
+        }
         if (trashMode) {
             if ("left".equals(direction)) updateCurrent(2);
             else {
@@ -1638,7 +1759,7 @@ public final class MainActivity extends Activity {
         metadata.setTranslationY(0);
         metadata.setAlpha(0);
         palette.setEnabled(false);
-        emptyMessage.setAlpha(0);
+        emptyState.setAlpha(0);
     }
 
     private void finishPageChange() {
@@ -1696,7 +1817,7 @@ public final class MainActivity extends Activity {
             }
             metadata.setAlpha(PlatterMotion.ease((t-.095f)/.16f));
             metadata.setTranslationY(metadata.getParent() == deck ? offset : travel*(1-p));
-            emptyMessage.setAlpha(PlatterMotion.ease((t-.07f)/.18f));
+            emptyState.setAlpha(PlatterMotion.ease((t-.07f)/.18f));
             if (preview) backCard.setAlpha(peekAlpha * PlatterMotion.ease((t-.245f)/.11f));
         });
         pageMotion.addListener(new android.animation.AnimatorListenerAdapter() {
@@ -1762,7 +1883,7 @@ public final class MainActivity extends Activity {
             metadata.setAlpha(1);
             metadata.setTranslationY(0);
             palette.setEnabled(true);
-            emptyMessage.setAlpha(1);
+            emptyState.setAlpha(1);
             for (PhotoActionButton button : actionButtons) updateActionEnabled(button);
             updateBackdrop("up", 0);
         }
@@ -1850,7 +1971,7 @@ public final class MainActivity extends Activity {
         }
         prefetch(previewPhoto(direction));
         Photo photo = currentPhoto();
-        if (busy || photo == null) return;
+        if (busy || photo == null || !photoAvailable) return;
         int status;
         if ("right".equals(direction) && !trashMode) status = SwipeDecision.queueStatus(photo.status);
         else if ("left".equals(direction) && !favoritesMode) status = 2;
@@ -1948,6 +2069,7 @@ public final class MainActivity extends Activity {
         if ((favoritesMode || trashMode) && photoAvailable && !canvas.isTransitioning()) beginPageChange();
         photo.status = status;
         photo.pending = status == 0;
+        if (!photo.pending) skipped.remove(photo.id);
         invalidatePhotoSummary();
         if (trashMode) {
             if (trashIndex >= queuedPhotos().size()) trashIndex = 0;

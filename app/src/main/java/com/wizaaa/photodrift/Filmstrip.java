@@ -315,12 +315,9 @@ final class Filmstrip extends View {
                     ? Math.min(440, Math.round(tileWidth() * 1.25f))
                     : Math.min(budget, Math.min(224, Math.round(grid.side)));
             loader.execute(() -> {
-                Bitmap result = null;
-                try {
-                    result = getContext().getContentResolver().loadThumbnail(photo.uri(), new Size(size, size), signal);
-                } catch (Exception ignored) { /* Full preview may still be available on selection. */ }
-                Bitmap loaded = result;
-                int[] colors = result == null ? null : PhotoPalette.sample(result);
+                Bitmap loaded = PhotoPreview.thumbnail(getContext().getContentResolver(), photo.uri(),
+                        new Size(size, size), signal);
+                int[] colors = loaded == null ? null : PhotoPalette.sample(loaded);
                 post(() -> {
                     if (request != signal) return;
                     request = null;

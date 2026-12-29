@@ -37,6 +37,15 @@ final class PhotoPalette extends View {
     // Sample the local software decode on its worker. Weight separation by pixel frequency
     // so a small highlight can survive without letting isolated noise take over.
     static int[] sample(Bitmap bitmap) {
+        try {
+            return samplePixels(bitmap);
+        } catch (RuntimeException | OutOfMemoryError ignored) {
+            // The review card and filmstrip can both display a photo without its palette.
+            return null;
+        }
+    }
+
+    private static int[] samplePixels(Bitmap bitmap) {
         if (bitmap.getConfig() == Bitmap.Config.HARDWARE) return null;
         int[] count = new int[512], rgb = new int[512];
         for (int y = 1; y < 40; y += 2) {

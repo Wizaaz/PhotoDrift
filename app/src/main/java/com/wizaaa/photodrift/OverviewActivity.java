@@ -95,7 +95,16 @@ public final class OverviewActivity extends Activity {
             if(task!=null)task.cancel(true);if(signal!=null)signal.cancel();setTag(photo.id);setContentDescription(photo.name);
             Bitmap saved=cache.get(photo.id);image.setImageBitmap(saved);if(saved!=null)return;
             CancellationSignal cancellation=new CancellationSignal();signal=cancellation;
-            task=loader.submit(()->{try{Bitmap bitmap=getContentResolver().loadThumbnail(photo.uri(),new Size(dp(140),dp(140)),cancellation);cache.put(photo.id,bitmap);runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&Long.valueOf(photo.id).equals(getTag()))image.setImageBitmap(bitmap);});}catch(Exception ignored){/* A vanished photo stays an empty tile until reopening. */}});
+            task = loader.submit(() -> {
+                Bitmap bitmap = PhotoPreview.thumbnail(getContentResolver(), photo.uri(),
+                        new Size(dp(140), dp(140)), cancellation);
+                if (bitmap == null || cancellation.isCanceled()) return;
+                cache.put(photo.id, bitmap);
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && !isFinishing() && Long.valueOf(photo.id).equals(getTag()))
+                        image.setImageBitmap(bitmap);
+                });
+            });
         }
         @Override protected void onDetachedFromWindow(){if(task!=null)task.cancel(true);if(signal!=null)signal.cancel();super.onDetachedFromWindow();}
     }
