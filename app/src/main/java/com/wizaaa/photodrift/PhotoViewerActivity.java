@@ -106,10 +106,13 @@ public final class PhotoViewerActivity extends Activity {
 
     private void loadPhoto(boolean hasPreview) {
         boolean previewLoaded = hasPreview;
-        try { if(!hasPreview){
-            publish(getContentResolver().loadThumbnail(uri, new Size(1200, 1200), null));
-            previewLoaded = true;
-        }} catch (Exception | OutOfMemoryError ignored) { }
+        if (!hasPreview) {
+            Bitmap thumbnail = PhotoPreview.thumbnail(getContentResolver(), uri, new Size(1200, 1200), null);
+            if (thumbnail != null) {
+                publish(thumbnail);
+                previewLoaded = true;
+            }
+        }
         try {
             Bitmap decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), uri), (decoder, info, source) -> {
                 Size size = info.getSize();

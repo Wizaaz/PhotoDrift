@@ -31,6 +31,8 @@ Android 16 及以上　·　本地处理　·　无需联网
 
 照片周围的留白也能滑动。拖动时，上方会显示即将执行的操作。改变主意时，把照片拖回中央再松手。
 
+如果照片无法读取或读取超时，点「重试」可以重新加载。也可以点「暂时跳过」或上滑继续整理。跳过不会改动原图、收藏和待回收状态，也不会把待整理的照片计入已整理进度。本轮结束时可以重试跳过的照片，刷新图库也会让它们重新进入整理列表。收藏夹和待回收列表中可点「下一张」继续浏览，只剩一张时可返回整理页。
+
 **右滑后原图仍在系统相册中。** 打开右上角「更多 → 待回收」检查队列，可以撤回单张。选择「全部回收」并通过 Android 系统确认后，照片才会移入系统回收站。保留期限由设备决定。
 
 ## 找到想整理的那一段
@@ -93,7 +95,7 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -r -e suite stage com.wizaaa.photodrift.test/com.wizaaa.photodrift.ViewerTestRunner
 ```
 
-将 `stage` 换成 `swipe`、`handoff`、`favorites` 或 `review_navigation` 可分别检查滑动、连续换图、收藏和浏览历史。完整入口见 [ViewerTestRunner](app/src/androidTest/java/com/wizaaa/photodrift/ViewerTestRunner.java)。
+将 `stage` 换成 `swipe`、`handoff`、`favorites` 或 `review_navigation` 可分别检查滑动、连续换图、收藏和浏览历史。授权测试应用读取照片后，用 `unreadable` 检查读取失败后的重试、连续跳过和进度保护，用 `preview` 检查预览清晰度和备用解码的方向与尺寸。完整入口见 [ViewerTestRunner](app/src/androidTest/java/com/wizaaa/photodrift/ViewerTestRunner.java)。
 
 ## 致谢
 

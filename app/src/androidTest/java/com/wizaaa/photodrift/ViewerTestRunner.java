@@ -35,6 +35,7 @@ public final class ViewerTestRunner extends Instrumentation {
     private boolean stageSuite;
     private boolean reviewSuite;
     private boolean reviewNavigationSuite;
+    private boolean unreadableSuite;
     private boolean transitionSuite;
     private boolean systemBarsSuite;
 
@@ -52,6 +53,7 @@ public final class ViewerTestRunner extends Instrumentation {
         stageSuite = arguments != null && "stage".equals(arguments.getString("suite"));
         reviewSuite = arguments != null && "review".equals(arguments.getString("suite"));
         reviewNavigationSuite = arguments != null && "review_navigation".equals(arguments.getString("suite"));
+        unreadableSuite = arguments != null && "unreadable".equals(arguments.getString("suite"));
         transitionSuite = arguments != null && "transitions".equals(arguments.getString("suite"));
         systemBarsSuite = arguments != null && "system_bars".equals(arguments.getString("suite"));
         start();
@@ -71,6 +73,7 @@ public final class ViewerTestRunner extends Instrumentation {
         if (stageSuite) { StageChecks.run(this); return; }
         if (reviewSuite) { ReviewQueueChecks.run(this); return; }
         if (reviewNavigationSuite) { ReviewNavigationChecks.run(this); return; }
+        if (unreadableSuite) { UnreadablePhotoChecks.run(this); return; }
         Bundle result = new Bundle();
         int resultCode = Activity.RESULT_CANCELED;
         try {
